@@ -31,6 +31,13 @@ export default defineConfig({
 
   output:"static",
 
+  // /foo と /foo/ の両方が配信されて重複コンテンツ扱いになるのを防ぐ
+  // （静的ホスティングは directory 形式なので always に揃える）
+  trailingSlash:"always",
+  build:{
+    format:"directory"
+  },
+
   markdown: {
     processor: satteri({
       mdastPlugins: [

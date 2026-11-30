@@ -3,27 +3,129 @@ interface Props {
     descriptionadd?: string;
     title: string;
     defaultogp?: boolean;
+    noindex?: boolean;
+    type?: "website" | "article";
+    image?: string;
+    publishedTime?: Date | string;
 }
 
-const {descriptionadd,title,defaultogp=true} = Astro.props;
-const siteurl = Astro.site?.href||"http://localhost:3000";
+const {
+    descriptionadd,
+    title,
+    defaultogp = true,
+    noindex = false,
+    type = "website",
+    image,
+    publishedTime,
+} = Astro.props;
+
+const site = Astro.site ?? new URL("http://localhost:3000");
+const siteName = "taisan11のサイト";
+const description = descriptionadd
+    ? `${descriptionadd} | ${siteName}`
+    : "taisan11の公式サイトです。";
+
+// 正規URLは必ず末尾スラッシュあり・index.htmlなしに揃える
+// （/blog と /blog/ のような重複URLをクローラーに伝えないため）
+let pathname = Astro.url.pathname.replace(/index\.html$/, "");
+if (!pathname.endsWith("/")) pathname += "/";
+const canonical = new URL(pathname, site).href;
+const rootUrl = new URL("/", site).href;
+const imageUrl = new URL(image ?? "/ogp.png", site).href;
+
+const published = publishedTime
+    ? new Date(publishedTime).toISOString()
+    : undefined;
+
+const author = { "@type": "Person", name: "taisan11", url: rootUrl };
+
+const structuredData =
+    type === "article"
+        ? {
+              "@context": "https://schema.org",
+              "@type": "BlogPosting",
+              headline: title,
+              description,
+              inLanguage: "ja",
+              ...(published ? { datePublished: published } : {}),
+              ...(imageUrl ? { image: imageUrl } : {}),
+              mainEntityOfPage: { "@type": "WebPage", "@id": canonical },
+              author,
+              publisher: {
+                  "@type": "Organization",
+                  name: siteName,
+                  url: rootUrl,
+              },
+          }
+        : {
+              "@context": "https://schema.org",
+              "@type": "WebSite",
+              name: siteName,
+              alternateName: "taisan11.dev",
+              url: rootUrl,
+              description,
+              inLanguage: "ja",
+              author,
+          };
+
+const structuredDataJson = JSON.stringify(structuredData).replace(
+    /</g,
+    "\\u003c",
+);
 ---
+
 <head>
-    <slot/>
-    <meta name="description" content={descriptionadd ? descriptionadd + " | taisan11のサイト" : "taisan11の公式サイトです。"} />
     <meta charset="utf-8">
-    <!-- <link rel="icon" type="image/svg+xml" href="/favicon.svg" /> -->
-    <title>{title}</title>
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="author" content="taisan11" />
+    <meta name="theme-color" content="#323d4a" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    {
+        noindex ? (
+            <meta name="robots" content="noindex, nofollow" />
+        ) : (
+            <meta
+                name="robots"
+                content="index, follow, max-image-preview:large, max-snippet:-1"
+            />
+        )
+    }
+    {!noindex && <link rel="canonical" href={canonical} />}
     <link rel="sitemap" href="/sitemap-index.xml" />
     <!-- defaultogpがtrueの場合のみ以下のogpを追加 -->
-    {defaultogp&&
-    <meta property="og:locale" content="ja_JP" />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={descriptionadd ? descriptionadd + " | taisan11のサイト" : "taisan11の公式サイトです。"} />
-    <meta property="og:url" content={siteurl} />
-    <meta name="twitter:site" content="@taisan11_" />
-    <meta name="twitter:card" content="summary" />}
+    {
+        defaultogp && (
+            <>
+                <meta property="og:locale" content="ja_JP" />
+                <meta property="og:type" content={type} />
+                <meta property="og:site_name" content={siteName} />
+                <meta property="og:title" content={title} />
+                <meta property="og:description" content={description} />
+                <meta property="og:url" content={canonical} />
+                <meta property="og:image" content={imageUrl} />
+                <meta property="og:image:width" content="1200" />
+                <meta property="og:image:height" content="630" />
+                <meta property="og:image:alt" content={siteName} />
+                {published && (
+                    <meta
+                        property="article:published_time"
+                        content={published}
+                    />
+                )}
+                <meta name="twitter:site" content="@taisan11_" />
+                <meta name="twitter:creator" content="@taisan11_" />
+                <meta name="twitter:card" content="summary_large_image" />
+                <meta name="twitter:title" content={title} />
+                <meta name="twitter:description" content={description} />
+                <meta name="twitter:image" content={imageUrl} />
+            </>
+        )
+    }
+    {!noindex && (
+        <script type="application/ld+json" set:html={structuredDataJson} />
+    )}
+    <slot />
 </head>

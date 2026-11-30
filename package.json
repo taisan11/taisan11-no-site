@@ -16,6 +16,7 @@
     "@playform/compress": "^0.2.5",
     "@taisan11/lzma2": "^1.1.0",
     "@taisan11/vite-plugin-budoux-build": "npm:@jsr/taisan11__vite-plugin-budoux-build@^1.0.1",
+    "@zip.js/zip.js": "^2.25.1",
     "astro": "7.4.13",
     "astro-robots-txt": "^1.0.0",
     "qr": "^0.7.2",
@@ -27,7 +28,7 @@
     "@ascorbic/feed-loader": "^2.0.1",
     "@astrojs/markdown-satteri": "0.4.10",
     "git-last-commit": "^1.0.1",
-    "oxlint": "^1.94.0",
+    "oxlint": "^1.95.0",
     "satteri": "^0.11.7"
   }
 }

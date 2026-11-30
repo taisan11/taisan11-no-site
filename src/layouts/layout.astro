@@ -1,19 +1,27 @@
 ---
 import A from "../components/A.astro"
 import Head from "../components/Head.astro"
-const { title } = Astro.props;
+interface Props {
+    title: string;
+    descriptionadd?: string;
+    noindex?: boolean;
+    type?: "website" | "article";
+    image?: string;
+    publishedTime?: Date | string;
+}
+const { title, ...headProps } = Astro.props;
 ---
 
 <html lang="ja">
-    <Head title={title}></Head>
+    <Head title={title} {...headProps}></Head>
     <body>
         <header class="site-header">
             <h1 class="site-title"><a href="/">taisan11のサイト</a></h1>
             <nav class="site-nav">
                 <A href="/">Home</A>
-                <A href="/blog">Blog</A>
+                <A href="/blog/">Blog</A>
                 <A href="/#Contact">contact</A>
-                <A href="/tools">Tools</A>
+                <A href="/tools/">Tools</A>
             </nav>
         </header>
         <main class="site-main">

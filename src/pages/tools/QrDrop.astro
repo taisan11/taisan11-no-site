@@ -5,7 +5,7 @@ import A from "../../components/A.astro";
 
 <Layout title="QrDrop | taisan11のサイト">
   <div class="nue">
-    <A href="/tools">← 戻る</A><br />
+    <A href="/tools/">← 戻る</A><br />
     <div class="c">
       <h2>QrDrop</h2>
       <p>ファイルをQRコードで送受信します。</p>
@@ -25,6 +25,11 @@ import A from "../../components/A.astro";
       </div>
       <p>送信側はファイルを選んで「送信開始」、受信側は「受信開始」を押してください。</p>
       <p class="hint">チャンクサイズを大きくするとQRの枚数が減りますが、1枚のQRが細かくなり読み取りにくくなります。</p>
+      <p class="hint">
+        ZIP系（.zip / Office文書 / EPUB / JARなど）は中身を展開してからLZMA2で圧縮し直します。
+        受信側ではZIPを再構築するため、内容は同じでも元のバイト列とは一致しません。
+        APKなどアーカイブ全体に署名されたファイルは署名が無効になります。
+      </p>
       <p class="status" id="f2f-info" role="status">📷 送信または受信を開始してください。</p>
       <a id="f2f-download" hidden>受信ファイルを保存</a>
 
@@ -57,9 +62,17 @@ import { createLzma2, type Lzma2Codec } from "@taisan11/lzma2";
 import lzma2WasmUrl from "@taisan11/lzma2/wasm?url";
 
 // QR byte mode: 13-byte header + up to 2000 raw payload bytes (ECC low).
-// Version 3 payloads are raw LZMA2 streams (version 2 used gzip).
-const MAGIC = new Uint8Array([0x51, 0x44, 0x52, 0x33]); // QDR3
+// Version 4 payloads are raw LZMA2 streams (version 2 used gzip); the START
+// packet also says whether the payload is the raw file or an archive model.
+const MAGIC = new Uint8Array([0x51, 0x44, 0x52, 0x34]); // QDR4
 const HEADER_SIZE = 13;
+// START payload: size / originalSize / payloadSize (u32), chunkSize (u16),
+// chunkCount (u32), name & type lengths (u16), format (u8), then name + type.
+const START_FIXED_SIZE = 23;
+const START_DATA_OFFSET = HEADER_SIZE + START_FIXED_SIZE; // 36
+const FORMAT_RAW = 0;
+const FORMAT_ARCHIVE = 1;
+type Format = typeof FORMAT_RAW | typeof FORMAT_ARCHIVE;
 // Data QR payload is HEADER_SIZE + chunkSize bytes; the slider sets chunkSize.
 const MIN_CHUNK_SIZE = 800;
 const MAX_CHUNK_SIZE = 1000;
@@ -68,6 +81,14 @@ const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
 // === Types ===
+interface ArchiveEntry {
+  name: string;
+  directory: boolean;
+  executable: boolean;
+  lastModified: number;
+  data: Uint8Array;
+}
+
 interface TransferFile {
   name: string;
   type: string;
@@ -75,7 +96,10 @@ interface TransferFile {
 }
 
 type Packet = { id: number; seq: number } & (
-  | { t: "start"; name: string; type: string; size: number; originalSize: number; chunkSize: number; chunkCount: number }
+  | {
+    t: "start"; name: string; type: string; size: number; originalSize: number;
+    payloadSize: number; chunkSize: number; chunkCount: number; format: Format;
+  }
   | { t: "data"; i: number; data: Uint8Array }
   | { t: "end" }
   | { t: "ack" }
@@ -95,8 +119,10 @@ interface ReceiverState {
   type: string;
   size: number;
   originalSize: number;
+  payloadSize: number;
   chunkSize: number;
   chunkCount: number;
+  format: Format;
   chunks: (Uint8Array | null)[];
   received: number;
   receivedCount: number;
@@ -133,11 +159,14 @@ function yieldToPaint(): Promise<void> {
 }
 
 // Level 9 uses the optimal parser; LZMA2 compresses far better than gzip,
-// which directly reduces the number of QR frames to scan.
+// which directly reduces the number of QR frames to scan. Always compress at
+// the maximum level (0..9) since transfer speed, not CPU time, is the limit.
+const COMPRESSION_OPTIONS = { level: 9, dictSize: 1 << 23 } as const;
+
 async function compressBytes(bytes: Uint8Array): Promise<Uint8Array> {
   const codec = await getLzma2();
   await yieldToPaint();
-  return codec.compress(bytes, { level: 9, dictSize: 1 << 23 });
+  return codec.compress(bytes, COMPRESSION_OPTIONS);
 }
 
 async function decompressBytes(bytes: Uint8Array): Promise<Uint8Array> {
@@ -146,11 +175,175 @@ async function decompressBytes(bytes: Uint8Array): Promise<Uint8Array> {
   return codec.decompress(bytes);
 }
 
+// === ZIP handling ===
+// ZIP-based files are unpacked and re-compressed as a single LZMA2 stream,
+// which recovers the cross-entry redundancy that per-entry deflate loses.
+// The receiver rebuilds the ZIP from the transmitted entry model.
+const MAX_ARCHIVE_ENTRIES = 20000;
+const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+// nameLength(u16) + flags(u8) + reserved(u8) + dataLength(u32) + mtime(f64)
+const ARCHIVE_ENTRY_HEADER_SIZE = 16;
+const MIN_ZIP_TIME = Date.UTC(1980, 0, 1);
+const MAX_ZIP_TIME = Date.UTC(2107, 11, 31, 23, 59, 58);
+const ZIP_SIGNATURES: readonly (readonly number[])[] = [
+  [0x50, 0x4b, 0x03, 0x04], // local file header
+  [0x50, 0x4b, 0x05, 0x06], // end of central directory (empty archive)
+  [0x50, 0x4b, 0x07, 0x08], // spanned archive
+];
+
+// zip.js is a sizeable module, so it is only loaded for ZIP-like files.
+let zipModulePromise: Promise<typeof import("@zip.js/zip.js")> | null = null;
+
+function getZip(): Promise<typeof import("@zip.js/zip.js")> {
+  zipModulePromise ??= import("@zip.js/zip.js").catch((error: unknown) => {
+    zipModulePromise = null; // Allow a retry on the next transfer.
+    throw error;
+  });
+  return zipModulePromise;
+}
+
+function looksLikeZip(bytes: Uint8Array): boolean {
+  return bytes.length >= 22
+    && ZIP_SIGNATURES.some((signature) => signature.every((byte, i) => bytes[i] === byte));
+}
+
+function clampZipTime(time: number): number {
+  if (!Number.isFinite(time)) return Date.now();
+  return Math.min(MAX_ZIP_TIME, Math.max(MIN_ZIP_TIME, Math.round(time)));
+}
+
+// Returns null when the file is not a plain, readable ZIP (encrypted entries,
+// symlinks, unsupported methods, too large, or broken). The caller then falls
+// back to compressing the original bytes, so transfers never fail here.
+async function tryExtractArchive(bytes: Uint8Array): Promise<ArchiveEntry[] | null> {
+  try {
+    const { Uint8ArrayReader, Uint8ArrayWriter, ZipReader, isZipFile } = await getZip();
+    if (!await isZipFile(new Uint8ArrayReader(bytes))) return null;
+    const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
+    try {
+      const entries = await reader.getEntries();
+      if (entries.length > MAX_ARCHIVE_ENTRIES) return null;
+      let declared = 0;
+      for (const entry of entries) {
+        if (entry.encrypted || entry.symlink) return null;
+        declared += entry.uncompressedSize || 0;
+        if (declared > MAX_ARCHIVE_BYTES) return null;
+      }
+      const archive: ArchiveEntry[] = [];
+      let total = 0;
+      for (const entry of entries) {
+        const name = entry.directory && !entry.filename.endsWith("/")
+          ? `${entry.filename}/` : entry.filename;
+        if (name.length > 0xffff) return null;
+        const lastModified = clampZipTime(entry.lastModDate?.getTime() ?? Date.now());
+        if (entry.directory) {
+          archive.push({ name, directory: true, executable: false, lastModified, data: new Uint8Array() });
+          continue;
+        }
+        const data = await entry.getData(new Uint8ArrayWriter());
+        total += data.length;
+        if (total > MAX_ARCHIVE_BYTES) return null;
+        archive.push({ name, directory: false, executable: entry.executable, lastModified, data });
+      }
+      return archive;
+    } finally {
+      await reader.close();
+    }
+  } catch (error) {
+    console.warn("ZIPを展開できなかったため、そのまま圧縮します:", error);
+    return null;
+  }
+}
+
+function serializeArchive(entries: ArchiveEntry[]): Uint8Array {
+  const names = entries.map((entry) => utf8Encoder.encode(entry.name));
+  let headerSize = 4;
+  for (let i = 0; i < entries.length; i++) headerSize += ARCHIVE_ENTRY_HEADER_SIZE + names[i].length;
+  let total = headerSize;
+  for (const entry of entries) total += entry.data.length;
+  if (total > 0xffffffff) throw new Error("ZIPの内容が大きすぎます。");
+
+  const out = new Uint8Array(total);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, entries.length);
+  let header = 4;
+  let data = headerSize;
+  entries.forEach((entry, i) => {
+    const name = names[i];
+    view.setUint16(header, name.length);
+    view.setUint8(header + 2, (entry.directory ? 1 : 0) | (entry.executable ? 2 : 0));
+    view.setUint8(header + 3, 0);
+    view.setUint32(header + 4, entry.data.length);
+    view.setFloat64(header + 8, entry.lastModified);
+    out.set(name, header + ARCHIVE_ENTRY_HEADER_SIZE);
+    header += ARCHIVE_ENTRY_HEADER_SIZE + name.length;
+    out.set(entry.data, data);
+    data += entry.data.length;
+  });
+  return out;
+}
+
+function parseArchive(bytes: Uint8Array): ArchiveEntry[] {
+  const invalid = () => new Error("ZIPの中身情報が壊れています。");
+  if (bytes.length < 4) throw invalid();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const count = view.getUint32(0);
+  if (count > MAX_ARCHIVE_ENTRIES) throw invalid();
+
+  const records: { name: string; directory: boolean; executable: boolean;
+    lastModified: number; dataLength: number }[] = [];
+  let offset = 4;
+  for (let i = 0; i < count; i++) {
+    if (offset + ARCHIVE_ENTRY_HEADER_SIZE > bytes.length) throw invalid();
+    const nameLength = view.getUint16(offset);
+    const nameStart = offset + ARCHIVE_ENTRY_HEADER_SIZE;
+    if (nameStart + nameLength > bytes.length) throw invalid();
+    const flags = view.getUint8(offset + 2);
+    records.push({
+      name: utf8Decoder.decode(bytes.subarray(nameStart, nameStart + nameLength)),
+      directory: (flags & 1) !== 0,
+      executable: (flags & 2) !== 0,
+      lastModified: clampZipTime(view.getFloat64(offset + 8)),
+      dataLength: view.getUint32(offset + 4),
+    });
+    offset = nameStart + nameLength;
+  }
+
+  const archive: ArchiveEntry[] = [];
+  let cursor = offset;
+  for (const record of records) {
+    if (cursor + record.dataLength > bytes.length) throw invalid();
+    archive.push({
+      name: record.name, directory: record.directory, executable: record.executable,
+      lastModified: record.lastModified,
+      data: bytes.subarray(cursor, cursor + record.dataLength),
+    });
+    cursor += record.dataLength;
+  }
+  if (cursor !== bytes.length) throw invalid();
+  return archive;
+}
+
+async function restoreArchive(bytes: Uint8Array, type: string): Promise<Blob> {
+  const entries = parseArchive(bytes);
+  const { BlobWriter, Uint8ArrayReader, ZipWriter } = await getZip();
+  const writer = new ZipWriter(new BlobWriter(type || "application/zip"), { useWebWorkers: false });
+  for (const entry of entries) {
+    await writer.add(entry.name, entry.directory ? null : new Uint8ArrayReader(entry.data), {
+      directory: entry.directory,
+      executable: entry.executable,
+      lastModDate: new Date(entry.lastModified),
+      useWebWorkers: false,
+    });
+  }
+  return writer.close();
+}
+
 function makePacket(packet: Packet): Uint8Array {
   const kinds = { start: 0, data: 1, end: 2, ack: 3 } as const;
   const name = packet.t === "start" ? utf8Encoder.encode(packet.name) : new Uint8Array();
   const type = packet.t === "start" ? utf8Encoder.encode(packet.type) : new Uint8Array();
-  const payloadSize = packet.t === "start" ? 18 + name.length + type.length
+  const payloadSize = packet.t === "start" ? START_FIXED_SIZE + name.length + type.length
     : packet.t === "data" ? packet.data.length : 0;
   if (name.length > 65535 || type.length > 65535 || HEADER_SIZE + payloadSize > 2953) {
     throw new Error("QRに収まらないメタデータです。ファイル名を短くしてください。");
@@ -164,12 +357,14 @@ function makePacket(packet: Packet): Uint8Array {
   if (packet.t === "start") {
     view.setUint32(13, packet.size);
     view.setUint32(17, packet.originalSize);
-    view.setUint16(21, packet.chunkSize);
-    view.setUint32(23, packet.chunkCount);
-    view.setUint16(27, name.length);
-    view.setUint16(29, type.length);
-    bytes.set(name, 31);
-    bytes.set(type, 31 + name.length);
+    view.setUint32(21, packet.payloadSize);
+    view.setUint16(25, packet.chunkSize);
+    view.setUint32(27, packet.chunkCount);
+    view.setUint16(31, name.length);
+    view.setUint16(33, type.length);
+    view.setUint8(35, packet.format);
+    bytes.set(name, START_DATA_OFFSET);
+    bytes.set(type, START_DATA_OFFSET + name.length);
   } else if (packet.t === "data") {
     bytes.set(packet.data, HEADER_SIZE);
   }
@@ -185,21 +380,24 @@ function parsePacket(text: string): Packet | null {
   const id = view.getUint32(5);
   const seq = view.getUint32(9);
   if (kind === 0) {
-    if (seq !== 0 || bytes.length < 31) return null;
+    if (seq !== 0 || bytes.length < START_DATA_OFFSET) return null;
     const size = view.getUint32(13);
     const originalSize = view.getUint32(17);
-    const chunkSize = view.getUint16(21);
-    const chunkCount = view.getUint32(23);
-    const nameLength = view.getUint16(27);
-    const typeLength = view.getUint16(29);
+    const payloadSize = view.getUint32(21);
+    const chunkSize = view.getUint16(25);
+    const chunkCount = view.getUint32(27);
+    const nameLength = view.getUint16(31);
+    const typeLength = view.getUint16(33);
+    const format = view.getUint8(35);
+    if (format !== FORMAT_RAW && format !== FORMAT_ARCHIVE) return null;
     if (chunkSize < MIN_CHUNK_SIZE || chunkSize > MAX_CHUNK_SIZE
       || chunkCount !== Math.ceil(size / chunkSize)
-      || bytes.length !== 31 + nameLength + typeLength) return null;
+      || bytes.length !== START_DATA_OFFSET + nameLength + typeLength) return null;
     try {
       return {
-        t: "start", id, seq, size, originalSize, chunkSize, chunkCount,
-        name: utf8Decoder.decode(bytes.subarray(31, 31 + nameLength)),
-        type: utf8Decoder.decode(bytes.subarray(31 + nameLength)),
+        t: "start", id, seq, size, originalSize, payloadSize, chunkSize, chunkCount, format,
+        name: utf8Decoder.decode(bytes.subarray(START_DATA_OFFSET, START_DATA_OFFSET + nameLength)),
+        type: utf8Decoder.decode(bytes.subarray(START_DATA_OFFSET + nameLength)),
       };
     } catch { return null; }
   }
@@ -226,9 +424,26 @@ function getChunks(bytes: Uint8Array, chunkSize: number): Uint8Array[] {
   return chunks;
 }
 
-async function prepareSender(file: TransferFile, chunkSize: number): Promise<SenderState> {
-  const compressed = await compressBytes(file.bytes);
-  if (file.bytes.length > 0xffffffff || compressed.length > 0xffffffff) {
+async function prepareSender(
+  file: TransferFile,
+  chunkSize: number,
+  report: (message: string) => void,
+): Promise<SenderState> {
+  // ZIP-like files are unpacked first; everything else is compressed as-is.
+  let payload = file.bytes;
+  let format: Format = FORMAT_RAW;
+  if (looksLikeZip(file.bytes)) {
+    report("ZIPを展開中...");
+    const entries = await tryExtractArchive(file.bytes);
+    if (entries && entries.length > 0) {
+      payload = serializeArchive(entries);
+      format = FORMAT_ARCHIVE;
+      report(`ZIPを展開しました (${entries.length}件) / LZMA2で最高圧縮率で圧縮中...`);
+    }
+  }
+  const compressed = await compressBytes(payload);
+  if (file.bytes.length > 0xffffffff || payload.length > 0xffffffff
+    || compressed.length > 0xffffffff) {
     throw new Error("ファイルが大きすぎます。");
   }
   const chunks = getChunks(compressed, chunkSize);
@@ -237,8 +452,8 @@ async function prepareSender(file: TransferFile, chunkSize: number): Promise<Sen
     {
       t: "start", id, seq: 0, name: file.name,
       type: file.type || "application/octet-stream",
-      originalSize: file.bytes.length, size: compressed.length,
-      chunkSize, chunkCount: chunks.length,
+      originalSize: file.bytes.length, payloadSize: payload.length, size: compressed.length,
+      chunkSize, chunkCount: chunks.length, format,
     },
     ...chunks.map((data, i): Packet => ({ t: "data", id, seq: i + 1, i, data })),
     { t: "end", id, seq: chunks.length + 1 },
@@ -293,8 +508,16 @@ async function finishTransfer(
   try {
     const decompressed = await decompressBytes(joinChunks(state));
     if (!isCurrent()) return false;
-    if (decompressed.length !== state.originalSize) throw new Error("ファイルサイズが一致しません。");
-    const blob = new Blob([new Uint8Array(decompressed)], { type: state.type || "application/octet-stream" });
+    if (decompressed.length !== state.payloadSize) throw new Error("ファイルサイズが一致しません。");
+    let blob: Blob;
+    if (state.format === FORMAT_ARCHIVE) {
+      setStatus("🔄", "ZIPを再構築中...", "");
+      await yieldToPaint();
+      blob = await restoreArchive(decompressed, state.type);
+      if (!isCurrent()) return false;
+    } else {
+      blob = new Blob([new Uint8Array(decompressed)], { type: state.type || "application/octet-stream" });
+    }
     if (link.href.startsWith("blob:")) URL.revokeObjectURL(link.href);
     link.href = URL.createObjectURL(blob);
     link.download = state.name || "qrdrop.bin";
@@ -303,8 +526,7 @@ async function finishTransfer(
     state.completed = true;
     link.click();
     setStatus("✅", "受信が完了しました。",
-      `圧縮サイズ: ${state.size} byte (元: ${state.originalSize} byte) / チャンク数: ${state.chunkCount}`);
-    return true;
+      `${state.format === FORMAT_ARCHIVE ? "ZIPを再構築済み / " : ""}圧縮サイズ: ${state.size} byte (元: ${state.originalSize} byte) / チャンク数: ${state.chunkCount}`);    return true;
   } catch (error) {
     if (isCurrent()) setStatus("⚠️", "解凍エラーが発生しました。", "");
     console.error(error);
@@ -544,11 +766,13 @@ async function startF2FSession(role: "send" | "receive", file?: File, chunkSize 
     await startF2FCamera(session);
     if (session !== f2fSession) return;
     if (role === "send" && file) {
-      setF2FStatus("🔄", "LZMA2で圧縮中...");
+      setF2FStatus("🔄", "ファイルを準備中...");
       const state = await prepareSender({
         name: file.name, type: file.type,
         bytes: new Uint8Array(await file.arrayBuffer()),
-      }, chunkSize);
+      }, chunkSize, (message) => {
+        if (session === f2fSession) setF2FStatus("🔄", message);
+      });
       if (session !== f2fSession) return;
       f2fSenderState = state;
       updateF2FSenderView();
