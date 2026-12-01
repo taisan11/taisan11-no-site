@@ -4,7 +4,8 @@ import Layout from "../../layouts/layout.astro";
 import "../../style/are.css"
 // 1. Generate a new path for every collection entry
 export async function getStaticPaths() {
-  const posts = await getCollection('blog');
+  // isListed: false の記事(WIP等)は生成しない
+  const posts = (await getCollection('blog')).filter((post) => post.data.isListed);
   return posts.map(post => ({
     params: { id: post.id },
     props: { post },
@@ -21,7 +22,13 @@ const { Content, headings } = await render(post);
 // import { Code } from "@/components/ui/Code"
 ---
 
-<Layout title={post.data.title+` | taisan11のブログ`}>
+<Layout
+  title={post.data.title + ` | taisan11のブログ`}
+  headline={post.data.title}
+  descriptionadd={post.data.description}
+  type="article"
+  publishedTime={post.data.date}
+>
   <div class="meta">
     <h1>{post.data.title}</h1>
     <div>

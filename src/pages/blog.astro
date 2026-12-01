@@ -16,7 +16,10 @@ const toLocaleDateString = (date: Date) => {
 };
 ---
 
-<Layout>
+<Layout
+    title="Blog一覧 | taisan11のサイト"
+    descriptionadd="taisan11が書いたブログ記事と、Zennに投稿した記事の一覧です。"
+>
     <div class="Noyokonaga">
         <h1>Blog一覧</h1>
         <div class="card-list">
@@ -31,7 +34,7 @@ const toLocaleDateString = (date: Date) => {
                             <div class="card-title">{post.data.title}</div>
                             <p class="card-body">
                                 {post.data.description ||
-                                    post.body?.slice(0, 40)}
+                                    (post.body ?? "").slice(0, 40)}
                             </p>
                             <p class="date">
                                 {toLocaleDateString(post.data.date!)}
@@ -41,7 +44,7 @@ const toLocaleDateString = (date: Date) => {
                 ))
             }
         </div>
-        <h1 style="margin-top: 4rem;">Zenn記事一覧</h1>
+        <h2 style="margin-top: 4rem;">Zenn記事一覧</h2>
         <div class="card-list">
             {zenn.map((post) => {
                     // Safely resolve a link/url from the union-shaped post.data without relying on a property that may not exist.
@@ -69,8 +72,8 @@ const toLocaleDateString = (date: Date) => {
                             <div>
                                 <div class="card-title">{post.data.title}</div>
                                 <p class="card-body">
-                                    {post.data.description!.slice(0, 30) ||
-                                        post.body?.slice(0, 10)}
+                                    {post.data.description?.slice(0, 30) ||
+                                        (post.body ?? "").slice(0, 30)}
                                 </p>
                                 {pubDateText && (
                                     <p class="date">{pubDateText}</p>

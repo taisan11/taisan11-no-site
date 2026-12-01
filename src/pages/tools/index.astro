@@ -3,38 +3,41 @@ import Layout from "../../layouts/layout.astro";
 import A from "../../components/A.astro";
 ---
 
-<Layout title="taisan11のサイト">
+<Layout
+    title="道具箱｜ブラウザで動く無料Webツール一覧 | taisan11のサイト"
+    descriptionadd="テキスト比較・JSON整形・Base64変換・QRコード・画像圧縮・音声解析など、インストール不要でブラウザだけで使える無料ツールをまとめています。"
+>
     <div class="nue">
       <h1>道具箱!!</h1>
       <p>筆者のリハビリも兼ねてAIの使用を極力抑えながら少しずつ追加していきます。</p>
       <p>全ての処理はクライアント側で完結しています。</p>
       <h2>テキスト類</h2>
-      <A href="/tools/diff">Diff →</A><br/>
-      <A href="#">文字量 →</A><br/>
-      <A href="#">文字化け →</A><br/>
-      <A href="/tools/json-kirei">JSON綺麗 →</A><br/>
-      <A href="/tools/base64">Base64 →</A><br/>
-      <A href="/tools/uri-endecode">URI (en/de)code →</A><br/>
-      <A href="/tools/kani-memo">簡易メモ →</A><br/>
+      <A href="/tools/diff/">Diff →</A><br/>
+      {/* <A href="#">文字量 →</A><br/> */}
+      {/* <A href="#">文字化け →</A><br/> */}
+      <A href="/tools/json-kirei/">JSON綺麗 →</A><br/>
+      <A href="/tools/base64/">Base64 →</A><br/>
+      <A href="/tools/uri-endecode/">URI (en/de)code →</A><br/>
+      <A href="/tools/kani-memo/">簡易メモ →</A><br/>
       <h2>画像類</h2>
-      <A href="/tools/image-resize">画像圧縮とか →</A><br/>
-      <A href="/tools/qrgen">QRコード生成 →</A><br/>
-      <A href="/tools/qrscan">QRコード読み取り →</A><br/>
-      <A href="/tools/QrDrop">QrDrop→</A><br/>
-      <A href="/tools/QrDrop-manual">QrDrop(手動版)→</A><br/>
+      <A href="/tools/image-resize/">画像圧縮とか →</A><br/>
+      <A href="/tools/qrgen/">QRコード生成 →</A><br/>
+      <A href="/tools/qrscan/">QRコード読み取り →</A><br/>
+      <A href="/tools/QrDrop/">QrDrop→</A><br/>
+      <A href="/tools/QrDrop-manual/">QrDrop(手動版)→</A><br/>
       <h2>音声類</h2>
-      <A href="/tools/db-meter">dBメーター →</A><br/>
-      <A href="/tools/pitch-detector">音階チェッカー →</A><br/>
-      <A href="/tools/tuner">チューナー →</A><br/>
+      <A href="/tools/db-meter/">dBメーター →</A><br/>
+      <A href="/tools/pitch-detector/">音階チェッカー →</A><br/>
+      <A href="/tools/tuner/">チューナー →</A><br/>
       <h2>ネットワーク</h2>
-      <A href="/tools/rdap">RDAP取得 →</A><br/>
+      <A href="/tools/rdap/">RDAP取得 →</A><br/>
       <h2>その他</h2>
-      <A href="/tools/nokoriM">今月の残り →</A><br/>
-      <A href="/tools/gamen-hakari">画面物差し →</A><br/>
-      <A href="/tools/SS">画面キャプチャ →</A><br/>
-      <A href="/tools/gb-estimate">Gb仕様目安算出機 →</A><br/>
-      <A href="/tools/raiders-countdown">レイダース発売まで →</A><br/>
-      <A href="/tools/komakyo-countdown">紅魔郷New Classic発売まで →</A>
+      <A href="/tools/nokoriM/">今月の残り →</A><br/>
+      <A href="/tools/gamen-hakari/">画面物差し →</A><br/>
+      <A href="/tools/SS/">画面キャプチャ →</A><br/>
+      <A href="/tools/gb-estimate/">Gb仕様目安算出機 →</A><br/>
+      <A href="/tools/raiders-countdown/">レイダース発売まで →</A><br/>
+      <A href="/tools/komakyo-countdown/">紅魔郷New Classic発売まで →</A>
   </div>
 </Layout>
 

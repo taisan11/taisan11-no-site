@@ -2,6 +2,8 @@
 interface Props {
     descriptionadd?: string;
     title: string;
+    // 記事ページ用: 構造化データの headline にタイトル末尾のサイト名を入れないため
+    headline?: string;
     defaultogp?: boolean;
     noindex?: boolean;
     type?: "website" | "article";
@@ -12,6 +14,7 @@ interface Props {
 const {
     descriptionadd,
     title,
+    headline,
     defaultogp = true,
     noindex = false,
     type = "website",
@@ -44,7 +47,7 @@ const structuredData =
         ? {
               "@context": "https://schema.org",
               "@type": "BlogPosting",
-              headline: title,
+              headline: headline ?? title,
               description,
               inLanguage: "ja",
               ...(published ? { datePublished: published } : {}),
