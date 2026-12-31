@@ -35,7 +35,7 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
         </div>
 
         <p class="note">
-          ※ 高精度モードでは端末の位置情報（経度・緯度・標高）から、現在のタイムゾーンの基準経度とのズレによる時刻補正と、地球の自転速度・重力による相対論的な時間のずれを補正します。位置情報はブラウザ内の計算にのみ使用されます。
+          位置情報はブラウザ内の計算にのみ使用されます。
         </p>
       </section>
     </div>
@@ -349,11 +349,11 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
   }
 
   function formatParts(parts: Parts): string {
-    return (
-      `${pad(parts.months)}/${pad(parts.days)} ` +
+    const time =
       `${pad(parts.hours)}:${pad(parts.minutes)}:${pad(parts.seconds)}.` +
-      `${pad(parts.milliseconds, 3)}`
-    );
+      `${pad(parts.milliseconds, 3)}`;
+    if (parts.months === 0 && parts.days === 0) return time;
+    return `${pad(parts.months)}/${pad(parts.days)} ${time}`;
   }
 
   function formatSignedDuration(ms: number): string {
