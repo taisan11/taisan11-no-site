@@ -38,7 +38,18 @@ import A from "../../components/A.astro";
 </Layout>
 
 <script>
-import {optimizeImage} from "wasm-image-optimization"
+let optimizeImagePromise: Promise<typeof import("wasm-image-optimization").optimizeImage> | null = null;
+
+function getOptimizeImage() {
+  optimizeImagePromise ??= import("wasm-image-optimization")
+    .then((module) => module.optimizeImage)
+    .catch((error) => {
+      optimizeImagePromise = null;
+      throw error;
+    });
+  return optimizeImagePromise;
+}
+
 const img = document.getElementById("image") as HTMLInputElement;
 const original = document.getElementById("original") as HTMLImageElement;
 const optimized = document.getElementById("optimized") as HTMLImageElement;
@@ -79,6 +90,7 @@ async function optimize() {
   status.textContent = "変換中...";
   button.disabled = true;
   try {
+    const optimizeImage = await getOptimizeImage();
     const result = await optimizeImage({
       image: await selectedFile.arrayBuffer(),
       quality: Number(quality.value),

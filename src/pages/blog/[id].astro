@@ -28,6 +28,7 @@ const { Content, headings } = await render(post);
   descriptionadd={post.data.description}
   type="article"
   publishedTime={post.data.date}
+  image={`/ogp/${post.id}.png`}
 >
   <div class="meta">
     <h1>{post.data.title}</h1>

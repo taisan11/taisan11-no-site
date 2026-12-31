@@ -1,0 +1,573 @@
+---
+import Layout from "../../layouts/layout.astro";
+import A from "../../components/A.astro";
+import PartyOverlay from "../../components/PartyOverlay.astro";
+---
+
+<Layout
+    title="来年まであとどんぐり? | taisan11のサイト"
+    descriptionadd="次の年越しまでの残り時間を mm/dd hh:mm:ss.sss 形式でミリ秒まで表示します。高精度モードでは位置情報を使って相対論的な補正も行います。"
+>
+    <div class="nue">
+      <A href="/tools/">← 戻る</A><br/>
+      <section class="counter">
+        <h1>来年まであとどんぐり?</h1>
+        <p class="lead">次の年越しまで</p>
+
+        <div class="clock" aria-live="off">
+          <span id="countdown">00/00 00:00:00.000</span>
+        </div>
+        <p class="format-note">
+          <span>月/日</span> <span>時:分:秒.ミリ秒</span>
+        </p>
+
+        <p class="target">
+          次の年越し: <span id="target-date">----年1月1日 00:00:00.000</span>
+        </p>
+
+        <div class="precision">
+          <label class="toggle">
+            <input type="checkbox" id="precision-toggle" />
+            <span>高精度モード（位置情報で補正）</span>
+          </label>
+          <p class="geo-status" id="geo-status" role="status"></p>
+          <p class="correction" id="correction"></p>
+        </div>
+
+        <p class="note">
+          ※ 高精度モードでは端末の位置情報（緯度・標高）から、地球の自転速度と重力による相対論的な時間のずれを補正します。位置情報はブラウザ内の計算にのみ使用されます。
+        </p>
+      </section>
+    </div>
+    <PartyOverlay />
+</Layout>
+
+<script>
+  const countdownEl = document.getElementById("countdown")!;
+  const targetDateEl = document.getElementById("target-date")!;
+  const toggleEl = document.getElementById("precision-toggle") as HTMLInputElement;
+  const geoStatusEl = document.getElementById("geo-status")!;
+  const correctionEl = document.getElementById("correction")!;
+
+  const DAY_MS = 86_400_000;
+
+  let timeFactor = 1;
+  let precisionEnabled = false;
+
+  // 年越し演出
+  const partyOverlay = document.getElementById("party-overlay")!;
+  const partyYearEl = document.getElementById("party-year")!;
+  const partyCanvas = document.getElementById("party-canvas") as HTMLCanvasElement;
+  const partyCloseBtn = document.getElementById("party-close")!;
+  const partyCtx = partyCanvas.getContext("2d")!;
+
+  type PartyParticle = {
+    kind: "spark" | "confetti";
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    life: number;
+    maxLife: number;
+    size: number;
+    color: string;
+    gravity: number;
+    drag: number;
+    rotation: number;
+    vr: number;
+    width: number;
+    height: number;
+  };
+
+  let partyShown = false;
+  let partyRunning = false;
+  let partyRaf = 0;
+  let partyTimer: number | undefined;
+  let partyParticles: PartyParticle[] = [];
+  let partyWidth = 0;
+  let partyHeight = 0;
+  let partyTime = 0;
+  let partyNextBurst = 0;
+  let partyLastFrame = 0;
+
+  function resizePartyCanvas(): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    partyWidth = window.innerWidth;
+    partyHeight = window.innerHeight;
+    partyCanvas.width = Math.floor(partyWidth * dpr);
+    partyCanvas.height = Math.floor(partyHeight * dpr);
+    partyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function spawnConfetti(count: number): void {
+    const colors = [
+      "#ffd35a",
+      "#ff8fb1",
+      "#9be7ff",
+      "#b7ff8f",
+      "#ffb36b",
+      "#f4f0ff",
+    ];
+    for (let i = 0; i < count; i++) {
+      const life = 6 + Math.random() * 4;
+      partyParticles.push({
+        kind: "confetti",
+        x: Math.random() * partyWidth,
+        y: -20 - Math.random() * partyHeight * 0.35,
+        vx: (Math.random() - 0.5) * 120,
+        vy: 90 + Math.random() * 170,
+        life,
+        maxLife: life,
+        size: 1,
+        color: colors[Math.floor(Math.random() * colors.length)]!,
+        gravity: 40,
+        drag: 0.9,
+        rotation: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 8,
+        width: 6 + Math.random() * 7,
+        height: 9 + Math.random() * 8,
+      });
+    }
+  }
+
+  function spawnFireworkBurst(centerX: number, centerY: number): void {
+    const hue = Math.random() * 360;
+    const count = 58 + Math.floor(Math.random() * 26);
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 70 + Math.random() * 300;
+      const life = 1.1 + Math.random() * 1.2;
+      partyParticles.push({
+        kind: "spark",
+        x: centerX,
+        y: centerY,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life,
+        maxLife: life,
+        size: 1.2 + Math.random() * 2.2,
+        color: `hsl(${hue + Math.random() * 45}, 100%, ${62 + Math.random() * 25}%)`,
+        gravity: 110,
+        drag: 0.965,
+        rotation: 0,
+        vr: 0,
+        width: 0,
+        height: 0,
+      });
+    }
+  }
+
+  function loopParty(now: number): void {
+    if (!partyRunning) return;
+
+    const dt = Math.min(0.05, (now - partyLastFrame) / 1000);
+    partyLastFrame = now;
+    partyTime += dt;
+
+    if (partyTime < 8 && partyTime >= partyNextBurst) {
+      spawnFireworkBurst(
+        partyWidth * (0.12 + Math.random() * 0.76),
+        partyHeight * (0.14 + Math.random() * 0.38)
+      );
+      partyNextBurst += 0.32 + Math.random() * 0.28;
+    }
+
+    partyCtx.clearRect(0, 0, partyWidth, partyHeight);
+
+    for (let i = partyParticles.length - 1; i >= 0; i--) {
+      const p = partyParticles[i]!;
+      p.life -= dt;
+      if (p.life <= 0) {
+        partyParticles.splice(i, 1);
+        continue;
+      }
+
+      p.vy += p.gravity * dt;
+      const damping = Math.pow(p.drag, dt * 60);
+      p.vx *= damping;
+      p.vy *= damping;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.rotation += p.vr * dt;
+
+      const alpha = Math.min(1, p.life / Math.min(0.8, p.maxLife));
+
+      if (p.kind === "spark") {
+        partyCtx.save();
+        partyCtx.globalAlpha = alpha;
+        partyCtx.globalCompositeOperation = "lighter";
+        partyCtx.strokeStyle = p.color;
+        partyCtx.fillStyle = p.color;
+        partyCtx.lineWidth = p.size * 0.8;
+        partyCtx.lineCap = "round";
+        partyCtx.beginPath();
+        partyCtx.moveTo(p.x - p.vx * 0.025, p.y - p.vy * 0.025);
+        partyCtx.lineTo(p.x, p.y);
+        partyCtx.stroke();
+        partyCtx.beginPath();
+        partyCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        partyCtx.fill();
+        partyCtx.restore();
+      } else {
+        partyCtx.save();
+        partyCtx.globalAlpha = alpha;
+        partyCtx.translate(p.x, p.y);
+        partyCtx.rotate(p.rotation);
+        partyCtx.fillStyle = p.color;
+        partyCtx.fillRect(-p.width / 2, -p.height / 2, p.width, p.height);
+        partyCtx.restore();
+      }
+    }
+
+    partyRaf = window.requestAnimationFrame(loopParty);
+  }
+
+  function startPartyCanvas(): void {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    resizePartyCanvas();
+    partyParticles = [];
+    partyTime = 0;
+    partyNextBurst = 0.15;
+    partyLastFrame = performance.now();
+    spawnConfetti(150);
+    spawnFireworkBurst(partyWidth * 0.5, partyHeight * 0.34);
+    partyRunning = true;
+    partyRaf = window.requestAnimationFrame(loopParty);
+    window.addEventListener("resize", resizePartyCanvas);
+  }
+
+  function stopPartyCanvas(): void {
+    partyRunning = false;
+    if (partyRaf) {
+      window.cancelAnimationFrame(partyRaf);
+      partyRaf = 0;
+    }
+    window.removeEventListener("resize", resizePartyCanvas);
+    partyParticles = [];
+    partyCtx.clearRect(0, 0, partyWidth, partyHeight);
+  }
+
+  function closeParty(): void {
+    stopPartyCanvas();
+    partyOverlay.classList.remove("active");
+    partyOverlay.setAttribute("aria-hidden", "true");
+    if (partyTimer !== undefined) {
+      window.clearTimeout(partyTimer);
+      partyTimer = undefined;
+    }
+  }
+
+  function playParty(year: number): void {
+    if (partyShown) return;
+    partyShown = true;
+    partyYearEl.textContent = String(year);
+    partyOverlay.classList.add("active");
+    partyOverlay.setAttribute("aria-hidden", "false");
+    startPartyCanvas();
+    partyTimer = window.setTimeout(closeParty, 12000);
+  }
+
+  partyCloseBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    closeParty();
+  });
+  partyOverlay.addEventListener("click", (event) => {
+    if (event.target === partyOverlay) closeParty();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && partyOverlay.classList.contains("active")) {
+      closeParty();
+    }
+  });
+
+  function pad(n: number, length = 2): string {
+    return String(n).padStart(length, "0");
+  }
+
+  function getNextNewYear(now: Date): Date {
+    return new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0, 0);
+  }
+
+  // 1ヶ月足す。1月31日→2月28日のように月末を超える場合は月末へ丸める
+  function addOneMonth(date: Date): Date {
+    const next = new Date(date.getTime());
+    const originalDay = next.getDate();
+    next.setMonth(next.getMonth() + 1);
+    if (next.getDate() !== originalDay) {
+      next.setDate(0);
+    }
+    return next;
+  }
+
+  interface Parts {
+    months: number;
+    days: number;
+    hours: number;
+    minutes: number;
+    seconds: number;
+    milliseconds: number;
+  }
+
+  function splitRemaining(from: Date, to: Date): Parts {
+    let cursor = new Date(from.getTime());
+    let months = 0;
+
+    while (true) {
+      const next = addOneMonth(cursor);
+      if (next.getTime() <= to.getTime()) {
+        cursor = next;
+        months++;
+      } else {
+        break;
+      }
+    }
+
+    let remaining = Math.max(0, to.getTime() - cursor.getTime());
+    const days = Math.floor(remaining / DAY_MS);
+    remaining -= days * DAY_MS;
+
+    const hours = Math.floor(remaining / 3_600_000);
+    remaining -= hours * 3_600_000;
+
+    const minutes = Math.floor(remaining / 60_000);
+    remaining -= minutes * 60_000;
+
+    const seconds = Math.floor(remaining / 1000);
+    remaining -= seconds * 1000;
+
+    const milliseconds = Math.floor(remaining);
+
+    return { months, days, hours, minutes, seconds, milliseconds };
+  }
+
+  function formatParts(parts: Parts): string {
+    return (
+      `${pad(parts.months)}/${pad(parts.days)} ` +
+      `${pad(parts.hours)}:${pad(parts.minutes)}:${pad(parts.seconds)}.` +
+      `${pad(parts.milliseconds, 3)}`
+    );
+  }
+
+  // 年越し直前に読み込まれた場合も含めて監視するため、5秒前の時点を基準にする
+  let lastTargetYear = getNextNewYear(
+    new Date(Date.now() - 5000)
+  ).getFullYear();
+
+  function update(): void {
+    const now = new Date();
+    const rawTarget = getNextNewYear(now);
+
+    if (rawTarget.getFullYear() !== lastTargetYear) {
+      lastTargetYear = rawTarget.getFullYear();
+      playParty(now.getFullYear());
+    }
+
+    const rawRemaining = rawTarget.getTime() - now.getTime();
+
+    // 観測者の固有時への補正（高精度モード時のみ timeFactor !== 1）
+    const effectiveRemaining = rawRemaining * timeFactor;
+    const targetForDisplay = rawTarget;
+    const effectiveNow = new Date(rawTarget.getTime() - effectiveRemaining);
+
+    const parts = splitRemaining(effectiveNow, targetForDisplay);
+    countdownEl.textContent = formatParts(parts);
+
+    targetDateEl.textContent = `${rawTarget.getFullYear()}年1月1日 00:00:00.000`;
+
+    if (precisionEnabled && timeFactor !== 1) {
+      const diffMs = rawRemaining * (timeFactor - 1);
+      const rounded = Math.abs(diffMs) < 0.0005 ? 0 : diffMs;
+      const sign = rounded > 0 ? "+" : "";
+      correctionEl.textContent = `相対論補正: ${sign}${rounded.toFixed(3)} ms`;
+    } else if (!precisionEnabled) {
+      correctionEl.textContent = "";
+    }
+
+    requestAnimationFrame(update);
+  }
+
+  function resetPrecision(): void {
+    precisionEnabled = false;
+    timeFactor = 1;
+    toggleEl.checked = false;
+    geoStatusEl.textContent = "";
+    correctionEl.textContent = "";
+  }
+
+  function onPrecisionChange(): void {
+    if (!toggleEl.checked) {
+      resetPrecision();
+      return;
+    }
+
+    if (!("geolocation" in navigator)) {
+      geoStatusEl.textContent = "この端末では位置情報を取得できません。";
+      toggleEl.checked = false;
+      return;
+    }
+
+    geoStatusEl.textContent = "位置情報を取得中…";
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (!toggleEl.checked) return;
+
+        const { latitude, longitude, altitude } = position.coords;
+        const height = altitude ?? 0;
+
+        const earthRadius = 6_371_000;
+        const omega = 7.2921150e-5; // 地球の自転角速度 rad/s
+        const speedOfLight = 299_792_458;
+        const gravity = 9.80665;
+
+        const radius = earthRadius + height;
+        const speed =
+          omega * radius * Math.cos((latitude * Math.PI) / 180);
+
+        // 自転速度による遅れと、標高による重力ポテンシャルの進みを近似
+        timeFactor =
+          1 +
+          (gravity * height) / (speedOfLight * speedOfLight) -
+          (speed * speed) / (2 * speedOfLight * speedOfLight);
+        precisionEnabled = true;
+
+        const altitudeText =
+          altitude === null ? "標高不明" : `標高 ${height.toFixed(1)}m`;
+        geoStatusEl.textContent =
+          `位置情報取得済み（緯度 ${latitude.toFixed(4)}°, 経度 ${longitude.toFixed(4)}°, ${altitudeText}）`;
+      },
+      (error) => {
+        if (!toggleEl.checked) return;
+        timeFactor = 1;
+        precisionEnabled = false;
+        toggleEl.checked = false;
+        correctionEl.textContent = "";
+        if (error.code === error.PERMISSION_DENIED) {
+          geoStatusEl.textContent =
+            "位置情報の利用が許可されませんでした。通常モードで表示します。";
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          geoStatusEl.textContent =
+            "位置情報を取得できませんでした。通常モードで表示します。";
+        } else if (error.code === error.TIMEOUT) {
+          geoStatusEl.textContent =
+            "位置情報の取得がタイムアウトしました。通常モードで表示します。";
+        } else {
+          geoStatusEl.textContent =
+            "位置情報の取得に失敗しました。通常モードで表示します。";
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10_000,
+        maximumAge: 0,
+      }
+    );
+  }
+
+  toggleEl.addEventListener("change", onPrecisionChange);
+
+  update();
+</script>
+
+<style is:global>
+    .nue {
+        animation: fade-in 0.6s ease both;
+    }
+    .counter {
+        text-align: center;
+        margin-top: 2rem;
+        padding: 2rem 1rem;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .counter h1 {
+        font-size: clamp(1.4rem, 4vw, 2.4rem);
+        margin: 0 0 0.5rem;
+    }
+    .lead {
+        margin: 0;
+        font-size: clamp(0.95rem, 3vw, 1.2rem);
+        opacity: 0.8;
+    }
+    .clock {
+        margin: 1.25rem 0 0.25rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: clamp(1.35rem, 6.2vw, 3.6rem);
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: #81e4da;
+        line-height: 1.2;
+        white-space: nowrap;
+        overflow-x: auto;
+    }
+    .format-note {
+        display: flex;
+        justify-content: center;
+        gap: 0.75rem;
+        margin: 0 0 1.25rem;
+        font-size: 0.75rem;
+        opacity: 0.55;
+    }
+    .target {
+        margin: 0 0 1.5rem;
+        font-size: 0.9rem;
+        opacity: 0.75;
+    }
+    .precision {
+        max-width: 34rem;
+        margin: 0 auto;
+        padding: 1rem;
+        border-radius: 12px;
+        background: rgba(0, 0, 0, 0.15);
+    }
+    .toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        cursor: pointer;
+        font-size: 1rem;
+        font-weight: 600;
+        user-select: none;
+    }
+    .toggle input {
+        width: 1.1rem;
+        height: 1.1rem;
+        accent-color: #81e4da;
+        cursor: pointer;
+    }
+    .geo-status,
+    .correction {
+        min-height: 1.4em;
+        margin: 0.5rem 0 0;
+        font-size: 0.85rem;
+        opacity: 0.85;
+        word-break: break-word;
+    }
+    .correction {
+        color: #81e4da;
+        font-variant-numeric: tabular-nums;
+    }
+    .note {
+        margin: 1.25rem 0 0;
+        font-size: 0.8rem;
+        opacity: 0.6;
+        line-height: 1.6;
+    }
+    @keyframes fade-in {
+        from {
+            opacity: 0;
+            transform: translateY(8px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    @media (orientation: landscape) {
+        .nue {
+            width: min(60vw, 760px);
+            margin: 0 auto;
+        }
+    }
+</style>

@@ -1,0 +1,317 @@
+---
+import Layout from "../../layouts/layout.astro";
+import A from "../../components/A.astro";
+import ShogatsuOverlay from "../../components/ShogatsuOverlay.astro";
+---
+
+<Layout
+    title="もういくつ寝ると、お正月カウンター | taisan11のサイト"
+    descriptionadd="健康的な22:00就寝・7:00起床を毎日続けると仮定して、次のお正月まであと何回寝れるかを表示するカウンターです。"
+>
+    <div class="nue">
+      <A href="/tools/">← 戻る</A><br/>
+      <section class="counter">
+        <h1>もういくつ寝ると、お正月カウンター</h1>
+        <p class="condition">
+          健康的な <strong>22:00 就寝 / 7:00 起床</strong> を毎日続けると仮定
+        </p>
+        <p class="target">
+          次のお正月: <span id="target-date">----年1月1日 00:00</span>
+        </p>
+
+        <div class="count-area" aria-live="polite">
+          <p class="lead">次のお正月まであと</p>
+          <p class="sleeps"><span id="sleeps">0</span><span class="unit">回</span></p>
+          <p class="lead">寝れます</p>
+        </div>
+
+        <p class="status" id="status"></p>
+
+        <div class="details">
+          <p>次の就寝まで <span id="next-bedtime">--:--:--</span></p>
+          <p>現在時刻 <span id="now-time">--:--:--</span></p>
+          <p>残りの睡眠時間 <span id="sleep-hours">--</span></p>
+        </div>
+
+        <p class="note">
+          ※ これから迎える22:00の回数を数えています。1回の睡眠は22:00〜7:00の9時間です。
+        </p>
+      </section>
+    </div>
+    <ShogatsuOverlay />
+</Layout>
+
+<script>
+  const sleepsEl = document.getElementById("sleeps")!;
+  const targetDateEl = document.getElementById("target-date")!;
+  const statusEl = document.getElementById("status")!;
+  const nextBedtimeEl = document.getElementById("next-bedtime")!;
+  const nowTimeEl = document.getElementById("now-time")!;
+  const sleepHoursEl = document.getElementById("sleep-hours")!;
+
+  // 年越し演出
+  const shogatsuOverlay = document.getElementById("shogatsu-overlay")!;
+  const shogatsuYearEl = document.getElementById("shogatsu-year")!;
+  const shogatsuParticlesEl = document.getElementById("shogatsu-particles")!;
+  const shogatsuCloseBtn = document.getElementById("shogatsu-close")!;
+  let shogatsuTimer: number | undefined;
+  let shogatsuShown = false;
+
+  function closeShogatsu(): void {
+    shogatsuOverlay.classList.remove("active");
+    shogatsuOverlay.setAttribute("aria-hidden", "true");
+    if (shogatsuTimer !== undefined) {
+      window.clearTimeout(shogatsuTimer);
+      shogatsuTimer = undefined;
+    }
+  }
+
+  function playShogatsu(year: number): void {
+    if (shogatsuShown) return;
+    shogatsuShown = true;
+    shogatsuYearEl.textContent = String(year);
+    shogatsuParticlesEl.innerHTML = "";
+
+    for (let i = 0; i < 30; i++) {
+      const particle = document.createElement("span");
+      particle.className = "shogatsu-particle";
+      particle.style.left = `${Math.random() * 100}%`;
+      particle.style.setProperty("--delay", `${Math.random() * 1.6}s`);
+      particle.style.setProperty("--duration", `${3.5 + Math.random() * 3}s`);
+      particle.style.setProperty("--size", `${5 + Math.random() * 8}px`);
+      particle.style.setProperty("--drift", `${(Math.random() - 0.5) * 180}px`);
+      particle.style.setProperty("--rot", `${Math.random() * 360}deg`);
+      shogatsuParticlesEl.appendChild(particle);
+    }
+
+    shogatsuOverlay.classList.add("active");
+    shogatsuOverlay.setAttribute("aria-hidden", "false");
+    shogatsuTimer = window.setTimeout(closeShogatsu, 11000);
+  }
+
+  shogatsuCloseBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    closeShogatsu();
+  });
+  shogatsuOverlay.addEventListener("click", (event) => {
+    if (event.target === shogatsuOverlay) closeShogatsu();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && shogatsuOverlay.classList.contains("active")) {
+      closeShogatsu();
+    }
+  });
+
+  const BED_HOUR = 22;
+  const WAKE_HOUR = 7;
+  const SLEEP_MINUTES = (24 - BED_HOUR + WAKE_HOUR) * 60; // 22:00 -> 7:00 = 9 hours
+
+  interface BedtimeInfo {
+    target: Date;
+    nextBedtime: Date;
+    sleeps: number;
+    currentlySleeping: boolean;
+  }
+
+  function getNextNewYear(now: Date): Date {
+    return new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0, 0);
+  }
+
+  function pad2(n: number): string {
+    return String(n).padStart(2, "0");
+  }
+
+  function formatHms(ms: number): string {
+    const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    return `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`;
+  }
+
+  function isSleeping(now: Date): boolean {
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    return minutes >= BED_HOUR * 60 || minutes < WAKE_HOUR * 60;
+  }
+
+  function getBedtimeInfo(now: Date): BedtimeInfo {
+    const target = getNextNewYear(now);
+
+    // 今日の22:00。まだ来ていなければ今夜、過ぎていれば翌日以降を数える
+    const todayBedtime = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      BED_HOUR,
+      0,
+      0,
+      0
+    );
+    const nextBedtime = new Date(todayBedtime);
+    if (todayBedtime.getTime() < now.getTime()) {
+      nextBedtime.setDate(nextBedtime.getDate() + 1);
+    }
+
+    // これから迎える22:00のうち、次のお正月（1月1日 00:00）より前の回数を数える
+    let sleeps = 0;
+    const cursor = new Date(todayBedtime);
+    if (cursor.getTime() < now.getTime()) {
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    while (cursor.getTime() < target.getTime()) {
+      sleeps++;
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    return {
+      target,
+      nextBedtime,
+      sleeps,
+      currentlySleeping: isSleeping(now),
+    };
+  }
+
+  // 年越し直前に読み込まれた場合も含めて監視するため、5秒前の時点を基準にする
+  let lastTargetYear = getNextNewYear(
+    new Date(Date.now() - 5000)
+  ).getFullYear();
+
+  function update(): void {
+    const now = new Date();
+    const info = getBedtimeInfo(now);
+
+    if (info.target.getFullYear() !== lastTargetYear) {
+      lastTargetYear = info.target.getFullYear();
+      playShogatsu(now.getFullYear());
+    }
+
+    const year = info.target.getFullYear();
+    targetDateEl.textContent = `${year}年1月1日 00:00`;
+
+    sleepsEl.textContent = String(info.sleeps);
+
+    const sleepHours = (info.sleeps * SLEEP_MINUTES) / 60;
+    sleepHoursEl.textContent = `${sleepHours}時間`;
+
+    nowTimeEl.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+    nextBedtimeEl.textContent = formatHms(
+      info.nextBedtime.getTime() - now.getTime()
+    );
+
+    if (info.sleeps === 0) {
+      statusEl.textContent = "今日はもう寝る時間を過ぎました。あと0回でお正月です！";
+    } else if (info.sleeps === 1) {
+      statusEl.textContent = "今夜寝ればお正月！あと1回です。";
+    } else if (info.currentlySleeping) {
+      statusEl.textContent = `いまは就寝中。起きたらあと${info.sleeps}回寝れます。`;
+    } else {
+      statusEl.textContent = `今夜も含めて、あと${info.sleeps}回寝れます。`;
+    }
+
+    requestAnimationFrame(update);
+  }
+
+  update();
+</script>
+
+<style is:global>
+    .nue {
+        animation: fade-in 0.6s ease both;
+    }
+    .counter {
+        text-align: center;
+        margin-top: 2rem;
+        padding: 2rem 1rem;
+        border-radius: 16px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .counter h1 {
+        font-size: clamp(1.4rem, 4vw, 2.4rem);
+        margin: 0 0 1rem;
+    }
+    .condition {
+        margin: 0.25rem 0;
+        font-size: 1rem;
+        opacity: 0.9;
+    }
+    .condition strong {
+        color: #81e4da;
+    }
+    .target {
+        margin: 0.5rem 0 1.5rem;
+        font-size: 0.95rem;
+        opacity: 0.75;
+    }
+    .count-area {
+        margin: 1rem auto 0.5rem;
+    }
+    .lead {
+        margin: 0.25rem 0;
+        font-size: clamp(1rem, 3vw, 1.35rem);
+        opacity: 0.9;
+    }
+    .sleeps {
+        margin: 0.25rem 0;
+        line-height: 1;
+        color: #81e4da;
+    }
+    #sleeps {
+        font-size: clamp(4.5rem, 18vw, 9rem);
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.04em;
+    }
+    .unit {
+        font-size: clamp(1.5rem, 6vw, 2.5rem);
+        margin-left: 0.35rem;
+        font-weight: 700;
+    }
+    .status {
+        min-height: 1.6em;
+        margin: 1rem 0;
+        font-size: clamp(1rem, 3vw, 1.25rem);
+        font-weight: 600;
+    }
+    .details {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.75rem 1.5rem;
+        margin: 0 auto;
+        padding: 1rem 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        font-size: 0.95rem;
+        opacity: 0.9;
+    }
+    .details p {
+        margin: 0;
+    }
+    .details span {
+        font-variant-numeric: tabular-nums;
+        color: #81e4da;
+        font-weight: 600;
+    }
+    .note {
+        margin: 1rem 0 0;
+        font-size: 0.85rem;
+        opacity: 0.65;
+    }
+    @keyframes fade-in {
+        from {
+            opacity: 0;
+            transform: translateY(8px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    @media (orientation: landscape) {
+        .nue {
+            width: min(60vw, 720px);
+            margin: 0 auto;
+        }
+    }
+</style>

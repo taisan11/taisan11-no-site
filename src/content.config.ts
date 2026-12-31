@@ -1,7 +1,8 @@
 import { defineCollection } from 'astro:content';
 import {z} from "astro/zod"
 import { glob } from 'astro/loaders';
-import { feedLoader } from '@ascorbic/feed-loader';
+import { zennApiLoader } from './lib/zenn-loader';
+import { sizuApiLoader } from './lib/sizu-loader';
 
 const blog = defineCollection({
   loader: glob({ pattern: "**/*.{md,mdx}", base: "./src/blog" }),
@@ -15,26 +16,33 @@ const blog = defineCollection({
   }),
 });
 
-const zennFeedLoader = feedLoader({
-  url: "https://zenn.dev/taisan11/feed",
-});
-
 const zenn = defineCollection({
-  loader: {
-    ...zennFeedLoader,
-    async load(context) {
-      const hasCache = context.store.values().length > 0
-        || context.meta.get("feed-cached") === "true";
-
-      if (import.meta.env.DEV && hasCache) {
-        context.logger.info("Using cached Zenn feed");
-        return;
-      }
-
-      await zennFeedLoader.load(context);
-      context.meta.set("feed-cached", "true");
-    },
-  },
+  loader: zennApiLoader(),
+  schema: z.object({
+    title: z.string(),
+    description: z.string().nullable().optional(),
+    link: z.string().url(),
+    url: z.string().url(),
+    pubDate: z.coerce.date().nullable().optional(),
+    published: z.coerce.date().nullable().optional(),
+    updated: z.coerce.date().nullable().optional(),
+    emoji: z.string().optional(),
+    articleType: z.string().optional(),
+  }),
 });
 
-export const collections = { blog,zenn };
+const sizu = defineCollection({
+  loader: sizuApiLoader(),
+  schema: z.object({
+    title: z.string(),
+    description: z.string().max(300).nullable().optional(),
+    link: z.string().url(),
+    url: z.string().url(),
+    pubDate: z.coerce.date().nullable().optional(),
+    published: z.coerce.date().nullable().optional(),
+    updated: z.coerce.date().nullable().optional(),
+    bodyCharacterCount: z.number().optional(),
+  }),
+});
+
+export const collections = { blog,zenn,sizu };

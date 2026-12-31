@@ -1,9 +1,9 @@
 ---
 import { getCollection } from "astro:content";
-import type { CollectionEntry } from "astro:content";
 import Layout from "../layouts/layout.astro";
 const posts = (await getCollection("blog")).filter((d)=>d.data.isListed);
-const zenn: CollectionEntry<any>[] = (await getCollection("zenn"));
+const zenn = await getCollection("zenn");
+const sizu = await getCollection("sizu");
 
 //軽量化
 const intl = new Intl.DateTimeFormat("ja-JP", {
@@ -18,7 +18,7 @@ const toLocaleDateString = (date: Date) => {
 
 <Layout
     title="Blog一覧 | taisan11のサイト"
-    descriptionadd="taisan11が書いたブログ記事と、Zennに投稿した記事の一覧です。"
+    descriptionadd="taisan11が書いたブログ記事と、Zenn・sizu.meに投稿した記事の一覧です。"
 >
     <div class="Noyokonaga">
         <h1>Blog一覧</h1>
@@ -47,20 +47,25 @@ const toLocaleDateString = (date: Date) => {
         <h2 style="margin-top: 4rem;">Zenn記事一覧</h2>
         <div class="card-list">
             {zenn.map((post) => {
-                    // Safely resolve a link/url from the union-shaped post.data without relying on a property that may not exist.
-                    const href = String(
-                        (post.data as any).link ??
-                            (post.data as any).url ??
-                            "#",
-                    );
-                    const pubDateRaw =
-                        (post.data as any).pubDate ??
-                        (post.data as any).date ??
-                        (post.data as any).updated ??
+                    const href = post.data.link ?? post.data.url ?? "#";
+                    const pubDate =
+                        post.data.pubDate ??
+                        post.data.published ??
+                        post.data.updated ??
                         null;
-                    const pubDateObj = pubDateRaw ? new Date(pubDateRaw) : null;
-                    const pubDateText =
-                        toLocaleDateString(pubDateObj as Date) || "";
+                    const pubDateText = pubDate
+                        ? toLocaleDateString(pubDate)
+                        : "";
+                    const articleTypeLabel =
+                        post.data.articleType === "tech"
+                            ? "技術記事"
+                            : post.data.articleType === "idea"
+                              ? "アイデア"
+                              : "";
+                    const body =
+                        post.data.description?.slice(0, 30) ||
+                        (post.body ?? "").slice(0, 30) ||
+                        articleTypeLabel;
                     return (
                         <a
                             href={href}
@@ -71,10 +76,42 @@ const toLocaleDateString = (date: Date) => {
                         >
                             <div>
                                 <div class="card-title">{post.data.title}</div>
-                                <p class="card-body">
-                                    {post.data.description?.slice(0, 30) ||
-                                        (post.body ?? "").slice(0, 30)}
-                                </p>
+                                <p class="card-body">{body}</p>
+                                {pubDateText && (
+                                    <p class="date">{pubDateText}</p>
+                                )}
+                            </div>
+                        </a>
+                    );
+                })
+            }
+        </div>
+        <h2 style="margin-top: 4rem;">sizu.me記事一覧</h2>
+        <div class="card-list">
+            {sizu.map((post) => {
+                    const href = post.data.link ?? post.data.url ?? "#";
+                    const pubDate =
+                        post.data.pubDate ??
+                        post.data.published ??
+                        post.data.updated ??
+                        null;
+                    const pubDateText = pubDate
+                        ? toLocaleDateString(pubDate)
+                        : "";
+                    const body =
+                        post.data.description?.slice(0, 40) ||
+                        "sizu.meの記事";
+                    return (
+                        <a
+                            href={href}
+                            class="card"
+                            style="text-decoration: none; color: inherit;"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            <div>
+                                <div class="card-title">{post.data.title}</div>
+                                <p class="card-body">{body}</p>
                                 {pubDateText && (
                                     <p class="date">{pubDateText}</p>
                                 )}

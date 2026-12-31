@@ -1,0 +1,449 @@
+---
+import Kadomatsu from "./Kadomatsu.astro";
+---
+
+<div
+    id="shogatsu-overlay"
+    class="shogatsu-overlay"
+    role="dialog"
+    aria-label="新年のお祝い"
+    aria-hidden="true"
+>
+    <div class="shogatsu-sun" aria-hidden="true"></div>
+    <div class="shogatsu-cloud cloud-a" aria-hidden="true"></div>
+    <div class="shogatsu-cloud cloud-b" aria-hidden="true"></div>
+    <div class="shogatsu-cloud cloud-c" aria-hidden="true"></div>
+
+    <div class="shogatsu-mountains" aria-hidden="true">
+        <svg viewBox="0 0 1440 420" preserveAspectRatio="none">
+            <path
+                d="M0 300 C180 240 260 280 420 190 C520 130 600 60 720 20 C830 90 900 150 1010 205 C1150 275 1280 250 1440 310 L1440 420 L0 420 Z"
+                fill="#7c2d2a"
+                opacity=".16"></path>
+            <path
+                d="M0 350 C160 300 300 320 480 250 C600 200 680 120 780 110 C900 180 1000 230 1140 270 C1270 308 1360 300 1440 320 L1440 420 L0 420 Z"
+                fill="#8e3b2f"
+                opacity=".32"></path>
+            <path
+                d="M0 390 C200 340 340 360 520 320 C700 280 820 250 980 290 C1130 328 1290 350 1440 345 L1440 420 L0 420 Z"
+                fill="#3c1a20"
+                opacity=".82"></path>
+        </svg>
+    </div>
+
+    <div class="shogatsu-particles" id="shogatsu-particles" aria-hidden="true"></div>
+
+    <div class="shogatsu-message">
+        <p class="shogatsu-year">
+            <span id="shogatsu-year">----</span>年 元旦
+        </p>
+        <h2>新年あけまして<br />おめでとうございます</h2>
+        <p class="shogatsu-sub">今年も健やかな一年になりますように</p>
+        <div class="shogatsu-seal" aria-hidden="true">
+            <span>賀</span><span>正</span>
+        </div>
+    </div>
+
+    <div class="kadomatsu kadomatsu-left" aria-hidden="true">
+        <Kadomatsu id="kado-left" class="kadomatsu-svg" />
+    </div>
+    <div class="kadomatsu kadomatsu-right" aria-hidden="true">
+        <Kadomatsu id="kado-right" class="kadomatsu-svg" />
+    </div>
+
+    <button
+        type="button"
+        class="shogatsu-close"
+        id="shogatsu-close"
+        aria-label="閉じる">×</button
+    >
+</div>
+
+<style is:global>
+    .shogatsu-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        overflow: hidden;
+        visibility: hidden;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.5s ease, visibility 0.5s;
+        background: radial-gradient(
+            circle at 50% 42%,
+            #fff8e7 0%,
+            #f7e3ba 38%,
+            #e8bd82 72%,
+            #c98e55 100%
+        );
+        color: #3d1a12;
+        font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP",
+            serif;
+    }
+    .shogatsu-overlay.active {
+        visibility: visible;
+        opacity: 1;
+        pointer-events: auto;
+    }
+    .shogatsu-overlay::before {
+        content: "";
+        position: absolute;
+        inset: 16px;
+        border: 2px solid rgba(176, 38, 38, 0.35);
+        outline: 1px solid rgba(182, 137, 50, 0.4);
+        outline-offset: 4px;
+        pointer-events: none;
+        z-index: 7;
+    }
+    .shogatsu-overlay::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(
+                rgba(120, 70, 30, 0.08) 1px,
+                transparent 1px
+            ),
+            radial-gradient(rgba(255, 255, 255, 0.25) 1px, transparent 1px);
+        background-size: 16px 16px, 23px 23px;
+        background-position: 0 0, 8px 8px;
+        mix-blend-mode: multiply;
+        pointer-events: none;
+        z-index: 1;
+    }
+
+    .shogatsu-sun {
+        position: absolute;
+        left: 50%;
+        bottom: 18%;
+        width: clamp(190px, 32vw, 400px);
+        aspect-ratio: 1;
+        border-radius: 50%;
+        transform: translateX(-50%);
+        background: radial-gradient(
+            circle at 50% 45%,
+            #fff2c0,
+            #ffcf6a 46%,
+            #e85c3a 100%
+        );
+        box-shadow: 0 0 80px rgba(255, 180, 80, 0.7);
+        z-index: 2;
+        opacity: 0;
+    }
+    .shogatsu-overlay.active .shogatsu-sun {
+        animation: shogatsu-sunrise 1.8s cubic-bezier(0.16, 0.8, 0.3, 1) both;
+    }
+
+    .shogatsu-cloud {
+        position: absolute;
+        height: clamp(24px, 4vw, 44px);
+        width: clamp(170px, 25vw, 330px);
+        border-radius: 999px;
+        background: rgba(255, 248, 230, 0.68);
+        box-shadow: 0 0 18px rgba(255, 245, 215, 0.5);
+        z-index: 2;
+    }
+    .shogatsu-cloud::before,
+    .shogatsu-cloud::after {
+        content: "";
+        position: absolute;
+        border-radius: 50%;
+        background: inherit;
+    }
+    .shogatsu-cloud::before {
+        width: 42%;
+        aspect-ratio: 1;
+        left: 18%;
+        top: -48%;
+    }
+    .shogatsu-cloud::after {
+        width: 30%;
+        aspect-ratio: 1;
+        right: 16%;
+        top: -34%;
+    }
+    .cloud-a {
+        top: 18%;
+        left: -8%;
+        animation: shogatsu-drift-a 16s linear infinite alternate;
+    }
+    .cloud-b {
+        top: 33%;
+        right: -10%;
+        animation: shogatsu-drift-b 21s linear infinite alternate;
+    }
+    .cloud-c {
+        top: 12%;
+        right: 22%;
+        width: clamp(120px, 17vw, 230px);
+        opacity: 0.72;
+        animation: shogatsu-drift-a 24s linear infinite alternate-reverse;
+    }
+
+    .shogatsu-mountains {
+        position: absolute;
+        inset: auto 0 0 0;
+        height: 42%;
+        z-index: 3;
+        pointer-events: none;
+    }
+    .shogatsu-mountains svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+    }
+
+    .shogatsu-message {
+        position: relative;
+        z-index: 6;
+        width: min(92vw, 900px);
+        margin: 12vh auto 0;
+        text-align: center;
+    }
+    .shogatsu-year {
+        margin: 0 0 0.6rem;
+        font-size: clamp(1rem, 2.8vw, 1.5rem);
+        letter-spacing: 0.32em;
+        color: #96271f;
+        font-weight: 600;
+        opacity: 0;
+    }
+    .shogatsu-message h2 {
+        margin: 0;
+        font-size: clamp(1.9rem, 6.4vw, 4.6rem);
+        line-height: 1.38;
+        letter-spacing: 0.12em;
+        color: #7a1414;
+        text-shadow: 0 2px 0 #fff4d6, 0 0 26px rgba(255, 216, 130, 0.85);
+        opacity: 0;
+    }
+    .shogatsu-sub {
+        margin: 1rem 0 0;
+        font-size: clamp(0.85rem, 2.2vw, 1.08rem);
+        letter-spacing: 0.1em;
+        color: #5b2a1e;
+        opacity: 0;
+    }
+    .shogatsu-seal {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        margin-top: 0.9rem;
+        padding: 0.35rem 0.42rem;
+        border: 2.5px solid #b22c26;
+        color: #b22c26;
+        font-size: clamp(0.85rem, 2vw, 1.05rem);
+        font-weight: 700;
+        line-height: 1.15;
+        transform: rotate(3deg);
+        opacity: 0;
+    }
+    .shogatsu-overlay.active .shogatsu-year {
+        animation: shogatsu-fade-up 0.9s 0.35s ease both;
+    }
+    .shogatsu-overlay.active .shogatsu-message h2 {
+        animation: shogatsu-title-in 1s 0.45s cubic-bezier(0.18, 1.1, 0.3, 1)
+            both;
+    }
+    .shogatsu-overlay.active .shogatsu-sub {
+        animation: shogatsu-fade-up 0.9s 0.85s ease both;
+    }
+    .shogatsu-overlay.active .shogatsu-seal {
+        animation: shogatsu-seal-in 0.5s 1.2s ease both;
+    }
+
+    .kadomatsu {
+        position: absolute;
+        bottom: 0;
+        z-index: 5;
+        width: clamp(145px, 22vw, 285px);
+        filter: drop-shadow(0 10px 16px rgba(60, 20, 10, 0.35));
+        opacity: 0;
+        pointer-events: none;
+    }
+    .kadomatsu-left {
+        left: clamp(0px, 3vw, 60px);
+    }
+    .kadomatsu-right {
+        right: clamp(0px, 3vw, 60px);
+    }
+    .kadomatsu-svg {
+        display: block;
+        width: 100%;
+        height: auto;
+    }
+    .kadomatsu-right .kadomatsu-svg {
+        transform: scaleX(-1);
+    }
+    .shogatsu-overlay.active .kadomatsu-left {
+        animation: shogatsu-kado-left 1.2s 0.55s cubic-bezier(0.2, 1.35, 0.4, 1)
+            both;
+    }
+    .shogatsu-overlay.active .kadomatsu-right {
+        animation: shogatsu-kado-right 1.2s 0.7s cubic-bezier(0.2, 1.35, 0.4, 1)
+            both;
+    }
+
+    .shogatsu-particles {
+        position: absolute;
+        inset: 0;
+        z-index: 5;
+        overflow: hidden;
+        pointer-events: none;
+    }
+    .shogatsu-particle {
+        position: absolute;
+        top: -24px;
+        width: var(--size);
+        height: var(--size);
+        clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+        background: radial-gradient(circle, #fff4c4, #e0b24b 65%, #b9822d);
+        opacity: 0;
+        animation: shogatsu-fall var(--duration) linear var(--delay) infinite;
+    }
+
+    .shogatsu-close {
+        position: absolute;
+        top: 1.1rem;
+        right: 1.1rem;
+        z-index: 10;
+        width: 2.5rem;
+        height: 2.5rem;
+        border-radius: 50%;
+        border: 1px solid rgba(122, 20, 20, 0.35);
+        background: rgba(255, 248, 230, 0.55);
+        color: #7a1414;
+        font-size: 1.5rem;
+        line-height: 1;
+        cursor: pointer;
+        backdrop-filter: blur(4px);
+    }
+    .shogatsu-close:hover {
+        background: rgba(255, 248, 230, 0.85);
+    }
+
+    @keyframes shogatsu-sunrise {
+        from {
+            opacity: 0;
+            transform: translateX(-50%) translateY(26%) scale(0.82);
+        }
+        to {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0) scale(1);
+        }
+    }
+    @keyframes shogatsu-drift-a {
+        from {
+            transform: translateX(-6%);
+        }
+        to {
+            transform: translateX(12%);
+        }
+    }
+    @keyframes shogatsu-drift-b {
+        from {
+            transform: translateX(6%);
+        }
+        to {
+            transform: translateX(-12%);
+        }
+    }
+    @keyframes shogatsu-fade-up {
+        from {
+            opacity: 0;
+            transform: translateY(14px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    @keyframes shogatsu-title-in {
+        from {
+            opacity: 0;
+            transform: translateY(22px) scale(0.94);
+            letter-spacing: 0.28em;
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+            letter-spacing: 0.12em;
+        }
+    }
+    @keyframes shogatsu-seal-in {
+        from {
+            opacity: 0;
+            transform: scale(1.4) rotate(3deg);
+        }
+        to {
+            opacity: 1;
+            transform: scale(1) rotate(3deg);
+        }
+    }
+    @keyframes shogatsu-kado-left {
+        from {
+            opacity: 0;
+            transform: translateY(112%) rotate(-8deg);
+        }
+        65% {
+            opacity: 1;
+            transform: translateY(-2%) rotate(1deg);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0) rotate(0);
+        }
+    }
+    @keyframes shogatsu-kado-right {
+        from {
+            opacity: 0;
+            transform: translateY(112%) rotate(8deg);
+        }
+        65% {
+            opacity: 1;
+            transform: translateY(-2%) rotate(-1deg);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0) rotate(0);
+        }
+    }
+    @keyframes shogatsu-fall {
+        0% {
+            transform: translate3d(0, -5vh, 0) rotate(var(--rot));
+            opacity: 0;
+        }
+        12% {
+            opacity: 0.95;
+        }
+        100% {
+            transform: translate3d(var(--drift), 112vh, 0)
+                rotate(calc(var(--rot) + 540deg));
+            opacity: 0;
+        }
+    }
+
+    @media (max-width: 640px) {
+        .shogatsu-message {
+            margin-top: 10vh;
+        }
+        .shogatsu-message h2 {
+            letter-spacing: 0.06em;
+        }
+        .kadomatsu {
+            width: clamp(118px, 34vw, 170px);
+        }
+        .cloud-c {
+            display: none;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .shogatsu-overlay * {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+        }
+        .shogatsu-particle {
+            display: none;
+        }
+    }
+</style>

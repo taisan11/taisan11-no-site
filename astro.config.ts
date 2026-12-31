@@ -11,17 +11,28 @@ import { satteri, satteriHeadingIdsPlugin } from '@astrojs/markdown-satteri';
 import { remarkEmbed, youTubeTransformer, googleSlidesTransformer, oEmbedTransformer, type RemarkEmbedOptions } from "./src/lib/satteri-plugins.ts";
 import { satteriRemarkBreaks } from "./src/lib/satteri-plugins.ts";
 //other
-import {getLastCommit} from "git-last-commit"
-import type {Commit} from "git-last-commit"
+import { getLastCommit } from "git-last-commit";
+import type { Commit } from "git-last-commit";
 const lastCommit = await new Promise<Commit>((resolve, reject) => {
-  getLastCommit((err: Error | undefined, commit) => {
-      if (err) reject(err)
-      else resolve(commit)
-  })
-})
+  getLastCommit((err: Error | undefined, commit: Commit) => {
+    if (err) reject(err);
+    else resolve(commit);
+  });
+});
 
-// const commitDate = new Date(+lastCommit.committedOn * 1000)
-//toLocaleString("ja-JP", {timeZone: "Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})
+// ブラウザ向けバンドルでNode組み込みモジュールを参照するライブラリ向けの空スタブ
+const browserNodeStubs: Record<string, string> = {
+  "node:fs": `
+    export function existsSync() { return false; }
+    export function readFileSync() { throw new Error("node:fs is not available in the browser"); }
+  `,
+  "node:url": `
+    export function fileURLToPath(url) { return typeof url === "string" ? url : url.href; }
+  `,
+  "node:module": `
+    export function createRequire() { throw new Error("node:module is not available in the browser"); }
+  `,
+};
 
 // https://astro.build/config
 export default defineConfig({
@@ -66,24 +77,40 @@ export default defineConfig({
   },
 
   vite:{
+      define: {
+          __LAST_COMMIT_HASH__: JSON.stringify(lastCommit.hash.substring(0, 6)),
+          __LAST_COMMIT_AUTHOR__: JSON.stringify(lastCommit.author.name),
+      },
       css:{
           transformer:"lightningcss",
-          // lightningcss:{
-          //     targets:""
-          // }
       },
       plugins: [
           {
-            name: 'replace-text',
-            transform(code) {
-                  return code.replace(/AcommitIDA/g, lastCommit.hash.substring(0, 6)).replace(/AcommitAuthorNameA/g, lastCommit.author.name);
-            }
-          }
+            name: "browser-node-builtin-stubs",
+            enforce: "pre",
+            resolveId(source, importer) {
+                if (!importer || !(source in browserNodeStubs)) return null;
+                if (this.environment.name !== "client") return null;
+                if (
+                    !importer.includes("@taisan11/lzma2") &&
+                    !importer.includes("@taisan11+lzma2") &&
+                    !importer.includes("wasm-image-optimization")
+                ) {
+                    return null;
+                }
+                return `\0browser-node-stub:${source}`;
+            },
+            load(id) {
+                if (!id.startsWith("\0browser-node-stub:")) return null;
+                const source = id.slice("\0browser-node-stub:".length);
+                return browserNodeStubs[source] ?? null;
+            },
+          },
       ],
-      build:{
-          // cssCodeSplit:true,
-          // cssMinify:"lightningcss"
-      }
+      build: {
+          // wasm-image-optimization はWASMを同梱しているため大きい（遅延読み込みしている）
+          chunkSizeWarningLimit: 10000,
+      },
   },
 
   prefetch:true,

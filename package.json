@@ -7,10 +7,11 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "type-gen": "wrangler types"
+    "type-gen": "cf workers types",
+    "deploy": "cf deploy"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "15.0.1",
+    "@astrojs/cloudflare": "^15.0.1",
     "@astrojs/mdx": "8.2.1",
     "@astrojs/sitemap": "3.7.8",
     "@playform/compress": "^0.2.6",
@@ -22,11 +23,13 @@
     "qr": "^0.7.3",
     "sharp": "^0.35.6",
     "unfurl.js": "^6.4.0",
+    "wasm-html-to-image": "^1.5.0",
     "wasm-image-optimization": "^2.0.15"
   },
   "devDependencies": {
-    "@ascorbic/feed-loader": "^2.0.1",
     "@astrojs/markdown-satteri": "0.5.1",
+    "@cloudflare/vite-plugin": "^2.0.0",
+    "cf": "^1.4.0",
     "git-last-commit": "^1.0.1",
     "oxlint": "^1.100.0",
     "satteri": "^0.12.0"
