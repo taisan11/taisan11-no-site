@@ -10,16 +10,16 @@
     "type-gen": "wrangler types"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "14.4.9",
+    "@astrojs/cloudflare": "15.0.1",
     "@astrojs/mdx": "8.2.1",
     "@astrojs/sitemap": "3.7.8",
     "@playform/compress": "^0.2.6",
     "@taisan11/lzma2": "^1.1.0",
     "@taisan11/vite-plugin-budoux-build": "npm:@jsr/taisan11__vite-plugin-budoux-build@^1.0.1",
-    "@zip.js/zip.js": "^2.25.1",
-    "astro": "7.5.3",
+    "@zip.js/zip.js": "^2.31.1",
+    "astro": "7.5.5",
     "astro-robots-txt": "^1.0.0",
-    "qr": "^0.7.2",
+    "qr": "^0.7.3",
     "sharp": "^0.35.6",
     "unfurl.js": "^6.4.0",
     "wasm-image-optimization": "^2.0.15"
@@ -28,7 +28,7 @@
     "@ascorbic/feed-loader": "^2.0.1",
     "@astrojs/markdown-satteri": "0.5.1",
     "git-last-commit": "^1.0.1",
-    "oxlint": "^1.95.0",
+    "oxlint": "^1.100.0",
     "satteri": "^0.12.0"
   }
 }
