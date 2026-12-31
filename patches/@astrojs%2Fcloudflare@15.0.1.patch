@@ -1,0 +1,40 @@
+diff --git a/dist/rolldown-plugin-astro-frontmatter.js b/dist/rolldown-plugin-astro-frontmatter.js
+index 81702a1059ac675b7f83387419288e5fc5fadfbe..13f7b88cb8c2861287cd3955bc07acf3a4c61915 100644
+--- a/dist/rolldown-plugin-astro-frontmatter.js
++++ b/dist/rolldown-plugin-astro-frontmatter.js
+@@ -3,6 +3,14 @@ const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---/;
+ // Matches static import declarations (single-line and multiline).
+ // Used to hoist imports to module scope when wrapping frontmatter in a function.
+ const IMPORT_STMT_RE = /^\s*import\b[\s\S]*?(?:from\s+['"][^'"]*['"]|['"][^'"]*['"]);?\s*$/gm;
++// Re-exports carry module references that the dependency scanner needs to see.
++const RE_EXPORT_RE = /^\s*export\s+(?:(?:\*|\{[^}]*\})\s*from\s*)?['"][^'"]*['"];?\s*$/gm;
++// Local export lists are only meaningful at module scope, which the scanner does not need.
++const EXPORT_LIST_RE = /^\s*export\s+(?:type\s+)?\{[^}]*\}\s*;?\s*$/gm;
++// `export` declarations are invalid inside the async wrapper.
++const EXPORT_DECL_RE = /^(\s*)export\s+(?=(?:async\s+function|function|class|const|let|var|interface|type|enum)\b)/gm;
++// `export default` is also invalid inside a function; turn it into an assignment.
++const EXPORT_DEFAULT_RE = /^(\s*)export\s+default\s+/gm;
+ function isImportExpression(code) {
+ 	let index = code.indexOf("import") + "import".length;
+ 	while (index < code.length) {
+@@ -34,11 +42,19 @@ function isImportExpression(code) {
+ */
+ export function wrapFrontmatter(code) {
+ 	const imports = [];
+-	const body = code.replace(IMPORT_STMT_RE, (match) => {
++	let body = code.replace(IMPORT_STMT_RE, (match) => {
+ 		if (isImportExpression(match)) return match;
+ 		imports.push(match.trim());
+ 		return "";
+ 	});
++	body = body.replace(RE_EXPORT_RE, (match) => {
++		imports.push(match.trim());
++		return "";
++	});
++	body = body
++		.replace(EXPORT_DECL_RE, "$1")
++		.replace(EXPORT_LIST_RE, "")
++		.replace(EXPORT_DEFAULT_RE, "$1const __astro_default__ = ");
+ 	return imports.join("\n") + (imports.length ? "\n" : "") + "async function __astro__() {\n" + body + "\n}";
+ }
+ /**

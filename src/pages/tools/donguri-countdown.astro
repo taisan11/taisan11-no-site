@@ -6,20 +6,16 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
 
 <Layout
     title="来年まであとどんぐらい? | taisan11のサイト"
-    descriptionadd="次の年越しまでの残り時間を mm/dd hh:mm:ss.sss 形式でミリ秒まで表示します。高精度モードでは位置情報を使って、タイムゾーンの基準経度とのズレや相対論的な補正も行います。"
+    descriptionadd="次の年越しまでの残り時間をミリ秒まで表示します。高精度モードでは位置情報を使って、標準時とのズレを補正します。"
 >
     <div class="nue">
       <A href="/tools/">← 戻る</A><br/>
       <section class="counter">
-        <h1>来年まであとどんぐらい?</h1>
         <p class="lead">次の年越しまで</p>
 
         <div class="clock" aria-live="off">
           <span id="countdown">00/00 00:00:00.000</span>
         </div>
-        <p class="format-note">
-          <span>月/日</span> <span>時:分:秒.ミリ秒</span>
-        </p>
 
         <p class="target">
           次の年越し: <span id="target-date">----年1月1日 00:00:00.000</span>
@@ -31,7 +27,18 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
             <span>高精度モード（位置情報で補正）</span>
           </label>
           <p class="geo-status" id="geo-status" role="status"></p>
+          <p class="standard-time" id="standard-time"></p>
           <p class="correction" id="correction"></p>
+        </div>
+
+        <div class="share">
+          <a
+            class="share-button"
+            id="share-x"
+            href="https://twitter.com/intent/tweet"
+            target="_blank"
+            rel="noopener noreferrer"
+          >Xで共有</a>
         </div>
 
         <p class="note">
@@ -47,7 +54,9 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
   const targetDateEl = document.getElementById("target-date")!;
   const toggleEl = document.getElementById("precision-toggle") as HTMLInputElement;
   const geoStatusEl = document.getElementById("geo-status")!;
+  const standardTimeEl = document.getElementById("standard-time")!;
   const correctionEl = document.getElementById("correction")!;
+  const shareXEl = document.getElementById("share-x") as HTMLAnchorElement;
 
   const DAY_MS = 86_400_000;
   const MS_PER_DEGREE = 4 * 60_000; // 地球の自転1度あたり4分
@@ -365,6 +374,16 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
     return `${sign}${minutes}分${pad(seconds)}秒`;
   }
 
+  function updateShareLink(timezoneShiftMs: number): void {
+    const text =
+      precisionEnabled && geoData
+        ? `私の位置だと日本標準時から${formatSignedDuration(timezoneShiftMs)}ぐらいズレてます`
+        : "次の年越しまでのカウントダウン";
+    shareXEl.href =
+      `https://twitter.com/intent/tweet?url=${encodeURIComponent(window.location.href)}` +
+      `&text=${encodeURIComponent(text)}`;
+  }
+
   // 年越し直前に読み込まれた場合も含めて監視するため、5秒前の時点を基準にする
   let lastTargetYear = getNextNewYear(
     new Date(Date.now() - 5000)
@@ -385,7 +404,6 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
     let timezoneShiftMs = 0;
     let standardMeridian = 0;
     let longitudeDelta = 0;
-    let relativityCorrectionMs = 0;
 
     if (precisionEnabled && geoData) {
       // 現在のタイムゾーンの基準経度（UTCオフセット×15°/時間 = オフセット分÷4）
@@ -393,7 +411,6 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
       standardMeridian = timezoneOffsetMinutes / 4;
       longitudeDelta = geoData.longitude - standardMeridian;
       timezoneShiftMs = longitudeDelta * MS_PER_DEGREE;
-      relativityCorrectionMs = rawRemaining * (geoData.timeFactor - 1);
 
       // 経度が基準より東なら太陽時が進んでいるため、その分だけ年越しが早く来る
       effectiveRemaining =
@@ -410,18 +427,16 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
 
     if (precisionEnabled && geoData) {
       const deltaSign = longitudeDelta >= 0 ? "+" : "";
-      const relRounded =
-        Math.abs(relativityCorrectionMs) < 0.0005
-          ? 0
-          : relativityCorrectionMs;
-      const relSign = relRounded > 0 ? "+" : "";
+      standardTimeEl.textContent = `標準時: ${formatParts(splitRemaining(now, rawTarget))}`;
       correctionEl.textContent =
         `タイムゾーン補正: ${formatSignedDuration(-timezoneShiftMs)}` +
-        `（基準経度 ${standardMeridian.toFixed(2)}° / 現在経度 ${geoData.longitude.toFixed(2)}° / 差 ${deltaSign}${longitudeDelta.toFixed(2)}°）` +
-        ` / 相対論補正: ${relSign}${relRounded.toFixed(3)} ms`;
-    } else if (!precisionEnabled) {
+        `（基準経度 ${standardMeridian.toFixed(2)}° / 現在経度 ${geoData.longitude.toFixed(2)}° / 差 ${deltaSign}${longitudeDelta.toFixed(2)}°）`;
+    } else {
+      standardTimeEl.textContent = "";
       correctionEl.textContent = "";
     }
+
+    updateShareLink(timezoneShiftMs);
 
     requestAnimationFrame(update);
   }
@@ -431,6 +446,7 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
     geoData = null;
     toggleEl.checked = false;
     geoStatusEl.textContent = "";
+    standardTimeEl.textContent = "";
     correctionEl.textContent = "";
   }
 
@@ -482,6 +498,7 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
         geoData = null;
         precisionEnabled = false;
         toggleEl.checked = false;
+        standardTimeEl.textContent = "";
         correctionEl.textContent = "";
         if (error.code === error.PERMISSION_DENIED) {
           geoStatusEl.textContent =
@@ -522,17 +539,15 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.12);
     }
-    .counter h1 {
-        font-size: clamp(1.4rem, 4vw, 2.4rem);
-        margin: 0 0 0.5rem;
-    }
     .lead {
         margin: 0;
-        font-size: clamp(0.95rem, 3vw, 1.2rem);
-        opacity: 0.8;
+        font-size: clamp(1.8rem, 7vw, 4.4rem);
+        font-weight: 800;
+        line-height: 1.1;
+        letter-spacing: -0.02em;
     }
     .clock {
-        margin: 1.25rem 0 0.25rem;
+        margin: 1rem 0 0.25rem;
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-size: clamp(1.35rem, 6.2vw, 3.6rem);
         font-weight: 700;
@@ -541,14 +556,6 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
         line-height: 1.2;
         white-space: nowrap;
         overflow-x: auto;
-    }
-    .format-note {
-        display: flex;
-        justify-content: center;
-        gap: 0.75rem;
-        margin: 0 0 1.25rem;
-        font-size: 0.75rem;
-        opacity: 0.55;
     }
     .target {
         margin: 0 0 1.5rem;
@@ -578,16 +585,43 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
         cursor: pointer;
     }
     .geo-status,
-    .correction {
+    .correction,
+    .standard-time {
         min-height: 1.4em;
         margin: 0.5rem 0 0;
         font-size: 0.85rem;
         opacity: 0.85;
         word-break: break-word;
     }
+    .standard-time {
+        color: #fff;
+        font-variant-numeric: tabular-nums;
+    }
+    .standard-time:empty {
+        display: none;
+    }
     .correction {
         color: #81e4da;
         font-variant-numeric: tabular-nums;
+    }
+    .share {
+        margin-top: 1.25rem;
+    }
+    .share-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0.6rem 1.25rem;
+        border-radius: 999px;
+        background: #1d9bf0;
+        color: #fff;
+        font-size: 0.95rem;
+        font-weight: 700;
+        text-decoration: none;
+        transition: opacity 0.15s ease;
+    }
+    .share-button:hover {
+        opacity: 0.85;
     }
     .note {
         margin: 1.25rem 0 0;

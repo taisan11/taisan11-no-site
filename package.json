@@ -32,6 +32,11 @@
     "cf": "^1.4.0",
     "git-last-commit": "^1.0.1",
     "oxlint": "^1.100.0",
-    "satteri": "^0.12.0"
+    "satteri": "^0.12.0",
+    "unified": "^11.0.6",
+    "unist-util-visit": "^5.2.0"
+  },
+  "patchedDependencies": {
+    "@astrojs/cloudflare@15.0.1": "patches/@astrojs%2Fcloudflare@15.0.1.patch"
   }
 }
