@@ -5,13 +5,13 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
 ---
 
 <Layout
-    title="来年まであとどんぐり? | taisan11のサイト"
-    descriptionadd="次の年越しまでの残り時間を mm/dd hh:mm:ss.sss 形式でミリ秒まで表示します。高精度モードでは位置情報を使って相対論的な補正も行います。"
+    title="来年まであとどんぐらい? | taisan11のサイト"
+    descriptionadd="次の年越しまでの残り時間を mm/dd hh:mm:ss.sss 形式でミリ秒まで表示します。高精度モードでは位置情報を使って、タイムゾーンの基準経度とのズレや相対論的な補正も行います。"
 >
     <div class="nue">
       <A href="/tools/">← 戻る</A><br/>
       <section class="counter">
-        <h1>来年まであとどんぐり?</h1>
+        <h1>来年まであとどんぐらい?</h1>
         <p class="lead">次の年越しまで</p>
 
         <div class="clock" aria-live="off">
@@ -35,7 +35,7 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
         </div>
 
         <p class="note">
-          ※ 高精度モードでは端末の位置情報（緯度・標高）から、地球の自転速度と重力による相対論的な時間のずれを補正します。位置情報はブラウザ内の計算にのみ使用されます。
+          ※ 高精度モードでは端末の位置情報（経度・緯度・標高）から、現在のタイムゾーンの基準経度とのズレによる時刻補正と、地球の自転速度・重力による相対論的な時間のずれを補正します。位置情報はブラウザ内の計算にのみ使用されます。
         </p>
       </section>
     </div>
@@ -50,8 +50,16 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
   const correctionEl = document.getElementById("correction")!;
 
   const DAY_MS = 86_400_000;
+  const MS_PER_DEGREE = 4 * 60_000; // 地球の自転1度あたり4分
 
-  let timeFactor = 1;
+  interface GeoCorrectionData {
+    latitude: number;
+    longitude: number;
+    altitude: number | null;
+    timeFactor: number;
+  }
+
+  let geoData: GeoCorrectionData | null = null;
   let precisionEnabled = false;
 
   // 年越し演出
@@ -348,6 +356,15 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
     );
   }
 
+  function formatSignedDuration(ms: number): string {
+    if (Math.abs(ms) < 500) return "0分00秒";
+    const sign = ms > 0 ? "+" : "-";
+    const totalSeconds = Math.floor(Math.abs(ms) / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${sign}${minutes}分${pad(seconds)}秒`;
+  }
+
   // 年越し直前に読み込まれた場合も含めて監視するため、5秒前の時点を基準にする
   let lastTargetYear = getNextNewYear(
     new Date(Date.now() - 5000)
@@ -364,8 +381,25 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
 
     const rawRemaining = rawTarget.getTime() - now.getTime();
 
-    // 観測者の固有時への補正（高精度モード時のみ timeFactor !== 1）
-    const effectiveRemaining = rawRemaining * timeFactor;
+    let effectiveRemaining = rawRemaining;
+    let timezoneShiftMs = 0;
+    let standardMeridian = 0;
+    let longitudeDelta = 0;
+    let relativityCorrectionMs = 0;
+
+    if (precisionEnabled && geoData) {
+      // 現在のタイムゾーンの基準経度（UTCオフセット×15°/時間 = オフセット分÷4）
+      const timezoneOffsetMinutes = -rawTarget.getTimezoneOffset();
+      standardMeridian = timezoneOffsetMinutes / 4;
+      longitudeDelta = geoData.longitude - standardMeridian;
+      timezoneShiftMs = longitudeDelta * MS_PER_DEGREE;
+      relativityCorrectionMs = rawRemaining * (geoData.timeFactor - 1);
+
+      // 経度が基準より東なら太陽時が進んでいるため、その分だけ年越しが早く来る
+      effectiveRemaining =
+        rawRemaining * geoData.timeFactor - timezoneShiftMs;
+    }
+
     const targetForDisplay = rawTarget;
     const effectiveNow = new Date(rawTarget.getTime() - effectiveRemaining);
 
@@ -374,11 +408,17 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
 
     targetDateEl.textContent = `${rawTarget.getFullYear()}年1月1日 00:00:00.000`;
 
-    if (precisionEnabled && timeFactor !== 1) {
-      const diffMs = rawRemaining * (timeFactor - 1);
-      const rounded = Math.abs(diffMs) < 0.0005 ? 0 : diffMs;
-      const sign = rounded > 0 ? "+" : "";
-      correctionEl.textContent = `相対論補正: ${sign}${rounded.toFixed(3)} ms`;
+    if (precisionEnabled && geoData) {
+      const deltaSign = longitudeDelta >= 0 ? "+" : "";
+      const relRounded =
+        Math.abs(relativityCorrectionMs) < 0.0005
+          ? 0
+          : relativityCorrectionMs;
+      const relSign = relRounded > 0 ? "+" : "";
+      correctionEl.textContent =
+        `タイムゾーン補正: ${formatSignedDuration(-timezoneShiftMs)}` +
+        `（基準経度 ${standardMeridian.toFixed(2)}° / 現在経度 ${geoData.longitude.toFixed(2)}° / 差 ${deltaSign}${longitudeDelta.toFixed(2)}°）` +
+        ` / 相対論補正: ${relSign}${relRounded.toFixed(3)} ms`;
     } else if (!precisionEnabled) {
       correctionEl.textContent = "";
     }
@@ -388,7 +428,7 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
 
   function resetPrecision(): void {
     precisionEnabled = false;
-    timeFactor = 1;
+    geoData = null;
     toggleEl.checked = false;
     geoStatusEl.textContent = "";
     correctionEl.textContent = "";
@@ -425,10 +465,11 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
           omega * radius * Math.cos((latitude * Math.PI) / 180);
 
         // 自転速度による遅れと、標高による重力ポテンシャルの進みを近似
-        timeFactor =
+        const timeFactor =
           1 +
           (gravity * height) / (speedOfLight * speedOfLight) -
           (speed * speed) / (2 * speedOfLight * speedOfLight);
+        geoData = { latitude, longitude, altitude, timeFactor };
         precisionEnabled = true;
 
         const altitudeText =
@@ -438,7 +479,7 @@ import PartyOverlay from "../../components/PartyOverlay.astro";
       },
       (error) => {
         if (!toggleEl.checked) return;
-        timeFactor = 1;
+        geoData = null;
         precisionEnabled = false;
         toggleEl.checked = false;
         correctionEl.textContent = "";

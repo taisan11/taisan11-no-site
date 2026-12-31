@@ -9,11 +9,17 @@ interface Props {
     image?: string;
     publishedTime?: Date | string;
 }
-const { title, ...headProps } = Astro.props;
+const { title, image, ...headProps } = Astro.props;
+const normalizedPath = Astro.url.pathname.replace(/index\.html$/, "");
+const toolPathMatch = normalizedPath.match(/^\/tools\/(.*?)\/?$/);
+const toolOgpImage = toolPathMatch
+    ? `/ogp/tools/${toolPathMatch[1] || "index"}.png`
+    : undefined;
+const resolvedImage = image ?? toolOgpImage;
 ---
 
 <html lang="ja">
-    <Head title={title} {...headProps}></Head>
+    <Head title={title} {...headProps} image={resolvedImage}></Head>
     <body>
         <header class="site-header">
             <h1 class="site-title"><a href="/">taisan11のサイト</a></h1>

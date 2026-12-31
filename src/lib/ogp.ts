@@ -112,3 +112,15 @@ export async function renderSiteOgp(): Promise<Uint8Array> {
         footerRight: "taisan11.dev",
     });
 }
+
+export async function renderToolOgp(options: {
+    title: string;
+    description?: string;
+}): Promise<Uint8Array> {
+    return renderOgpCard({
+        title: options.title,
+        description: options.description,
+        footerLeft: "Tools",
+        footerRight: "taisan11.dev/tools",
+    });
+}
