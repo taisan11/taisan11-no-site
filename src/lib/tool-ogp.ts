@@ -72,6 +72,12 @@ export const toolOgpEntries: ToolOgpMeta[] = [
             "東方紅魔郷 New Classicの発売日までのカウントダウンです。",
     },
     {
+        id: "new-year-map",
+        title: "New Year Map",
+        description:
+            "メルカトル図法の世界地図の上を年越しラインが進み、有名都市が次々と新年を迎えていく時計付きマップです。",
+    },
+    {
         id: "nokoriM",
         title: "今月の残り時間・割合",
         description:
